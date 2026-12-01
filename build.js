@@ -10,7 +10,7 @@ const MAPPING = {
   '6':  process.env.SCHOOL_DESC     || 'Hệ thống số hóa toàn diện: Quản lý nhiệm vụ; đăng ký nghỉ và theo dõi lịch dạy thay, dạy bù; nề nếp học sinh; kế hoạch hoạt động giáo dục nhà trường.',
   '7':  process.env.SCHOOL_LOCATION || '📍 Tỉnh Lào Cai',
   '8':  process.env.SCHOOL_YEAR     || '🎓 Năm học hiện hành',
-  '9':  process.env.API_URL          || 'https://script.google.com/macros/s/AKfycbx4VhORRUoujXsIe6Vmo9wpr2o2k65dsDSOMTEyDBcFURKNi3nqkcC3v5oVZJGu05La/exec',
+  '9':  process.env.API_URL          || 'https://script.google.com/macros/s/AKfycbxc2Ti5mRkVRTrUCutklXQzd5CCEuQxK2s3KIt2ahyeNOJfaloaFazu-Zgb8eLcBZd7/exec',
   '10': (process.env.CLIENT_ID       || '823837199328-abdc9isi91meo9oudg3d4emfoqcaea8k.apps.googleusercontent.com').replace(/\s+/g, '')
 };
 
