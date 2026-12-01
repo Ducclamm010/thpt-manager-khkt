@@ -1256,6 +1256,7 @@
 				CLIENT_ID: "{10}",
 				STORAGE_KEY: "ducclamm-tranphu-laocai-websesion"
 			};
+
 			class SessionManager {
 				constructor(apiUrl) {
 					this.apiUrl = apiUrl;
@@ -1566,7 +1567,6 @@
 
                 updateUserBar();
                 updateBadges();
-                if (typeof applyEnv === 'function') applyEnv();
               } catch (err) {
                 console.error("Lỗi tải dữ liệu:", err);
                 if (err.message.includes("hết hạn") || err.message.includes("đăng nhập")) {
@@ -3437,7 +3437,6 @@
 				document.getElementById("current-date-badge").textContent = "📅 " + days[d.getDay()] + ", " + Utils.formatDate(d);
 			}
 			async function bootstrap() {
-			    applyEnv();
 				setupDateBadge();
 				if (session.loadFromStorage()) {
 					try {
