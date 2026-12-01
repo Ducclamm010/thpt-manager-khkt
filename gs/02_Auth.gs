@@ -68,18 +68,21 @@ function authenticateRequest_(idToken) {
 }
 
 function authorizeAction_(identity, action) {
-  const perms = identity.permissions || [];
-  const isBgh = perms.includes(PERMISSIONS.STUDENT_READ_ALL) || identity.role === 'BGH';
+  const permissions = identity.permissions || [];
 
+  const isBgh = permissions.includes('students.read.all') || identity.role === 'BGH';
   if (isBgh && ['getStudentViolations', 'saveViolation', 'getDiscipline', 'saveDiscipline'].includes(action)) {
     return;
   }
 
-  const need = ACTION_PERMS_[action];
-  if (!need) throw new Error('Action không được hỗ trợ: ' + action);
-  if (perms.indexOf(need) === -1) {
+  const requiredPermission = ACTION_PERMS_[action];
+
+  if (requiredPermission === 'public') return;
+
+  if (!requiredPermission || permissions.indexOf(requiredPermission) === -1) {
     throw new Error('Bạn không có quyền thực hiện thao tác này.');
   }
+
   if (action === 'getDiscipline' && !isBgh && !identity.homeroom) {
     throw new Error('Tài khoản chưa được phân công lớp chủ nhiệm.');
   }

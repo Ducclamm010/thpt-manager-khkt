@@ -143,7 +143,6 @@ function downloadKpiEvidence_(identity, fileId) {
   const sheetData = sheet_(SHEETS.KPI_DATA);
   if (!sheetData) throw new Error('Thiếu sheet data.');
   const rows = sheetData.getDataRange().getValues();
-  // Ưu tiên khớp chính xác, fallback giữ behavior cũ
   let matchedRow = rows.slice(1).find(r => String(r[6] || '').startsWith('FILE:' + cleanId + '|'));
   if (!matchedRow) matchedRow = rows.slice(1).find(r => String(r[6] || '').includes(cleanId));
   if (!matchedRow) throw new Error('Không tìm thấy bản ghi minh chứng này.');

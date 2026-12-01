@@ -1463,51 +1463,88 @@
 			};
 			async function apiRequest(action, payload = {}, retry = 0) {
 				if (!session.accessToken) {
-					if (session.refreshToken) await session.refresh();
-					else throw new Error("Chưa đăng nhập.");
+					if (session.refreshToken) {
+						try {
+							await session.refresh();
+						} catch (err) {
+						session.clear();
+						if (typeof openLoginModal === 'function') openLoginModal();
+							throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+						}
+					} else {
+						if (typeof openLoginModal === 'function') openLoginModal();
+							throw new Error("Chưa đăng nhập.");
+						}
 				}
+
 				const requestId = Utils.uuid();
 				const baseVersion = Store.version;
 				const controller = new AbortController();
 				const timeoutId = setTimeout(() => controller.abort(), 30000);
+
 				let json;
 				try {
 					const res = await fetch(CONFIG.API_URL, {
-						method: "POST",
-						headers: {
-							"Content-Type": "text/plain;charset=utf-8"
-						},
-						body: JSON.stringify({
-							action,
-							accessToken: session.accessToken,
-							requestId,
-							baseVersion,
-							...payload
-						}),
-						signal: controller.signal
+					method: "POST",
+					headers: { "Content-Type": "text/plain;charset=utf-8" },
+					body: JSON.stringify({
+						action,
+						accessToken: session.accessToken,
+						requestId,
+						baseVersion,
+						...payload
+					}),
+					signal: controller.signal
 					});
+
 					if (!res.ok) throw new Error("HTTP " + res.status);
 					json = await res.json();
+				} catch (err) {
+					if (err.name === 'AbortError') throw new Error("Kết nối quá thời gian. Vui lòng kiểm tra mạng.");
+					throw err;
 				} finally {
 					clearTimeout(timeoutId);
 				}
+
 				if (json.code === "TOKEN_EXPIRED" && retry < 1) {
-					await session.refresh();
-					return apiRequest(action, payload, retry + 1);
+					try {
+						await session.refresh();
+							return apiRequest(action, payload, retry + 1);
+					} catch (err) {
+						session.clear();
+						if (typeof openLoginModal === 'function') openLoginModal();
+							throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+					}
 				}
+
+				if (json.code === "UNAUTHORIZED") {
+					session.clear();
+					if (typeof openLoginModal === 'function') openLoginModal();
+						throw new Error("Vui lòng đăng nhập để tiếp tục.");
+				}
+
 				if (json.code === "VERSION_CONFLICT" && retry < 1) {
 					await loadInitialData();
 					return apiRequest(action, payload, retry + 1);
 				}
+
 				if (json.code === "LOCK_TIMEOUT" && retry < 3) {
 					await new Promise(r => setTimeout(r, 2000 * (retry + 1)));
 					return apiRequest(action, payload, retry + 1);
 				}
-				if (json.code === "MAINTENANCE") throw new Error("Hệ thống đang bảo trì ngắn, vui lòng thử lại.");
-				if (!json.success) throw new Error(json.error || json.message || "Lỗi không xác định.");
+
+				if (json.code === "MAINTENANCE") {
+					throw new Error("Hệ thống đang bảo trì ngắn, vui lòng thử lại sau ít phút.");
+				}
+
+				if (!json.success) {
+					throw new Error(json.error || json.message || "Lỗi không xác định.");
+				}
+
 				if (json.version != null) Store.version = json.version;
-				return json;
+					return json;
 			}
+
 			async function loadInitialData() {
 				const savedVersion = Store.version;
 				const url = CONFIG.API_URL +
@@ -2687,7 +2724,8 @@
 				}
 				google.accounts.id.initialize({
 					client_id: CONFIG.CLIENT_ID,
-					callback: handleCredentialResponse
+					callback: handleCredentialResponse,
+					use_fedcm_for_prompt: true
 				});
 				google.accounts.id.renderButton(
 					document.getElementById("google-signin-btn"), {
@@ -3165,15 +3203,14 @@
 				const tbody = document.getElementById("leave-periods-tbody");
 				const tr = document.createElement("tr");
 				tr.innerHTML = `
-    <td class="py-1 px-2"><input type="date" class="leave-date w-full text-xs border rounded px-1.5 py-1" value="${Utils.today()}"></td>
-    <td class="py-1 px-2"><select class="leave-session w-full text-xs border rounded px-1.5 py-1"><option>Sáng</option><option>Chiều</option></select></td>
-    <td class="py-1 px-2"><input type="number" class="leave-period w-full text-xs border rounded px-1.5 py-1 text-center" min="1" max="10" value="1"></td>
-    <td class="py-1 px-2"><input type="text" class="leave-class w-full text-xs border rounded px-1.5 py-1" placeholder="10A1"></td>
-    <td class="py-1 px-2"><input type="text" class="leave-subject w-full text-xs border rounded px-1.5 py-1" value="${u.subject || ""}"></td>
-    <td class="py-1 px-2"><input type="number" class="leave-ppct w-full text-xs border rounded px-1.5 py-1 text-center" min="1" value="1"></td>
-    <td class="py-1 px-2"><input type="text" class="leave-lesson w-full text-xs border rounded px-1.5 py-1" placeholder="Tên bài"></td>
-    <td class="py-1 px-2 text-center"><button type="button" onclick="this.closest('tr').remove()" class="text-rose-600 text-xs">✕</button></td>
-  `;
+	<td class="py-1 px-2"><input type="date" class="leave-date w-full text-xs border rounded px-1.5 py-1" value="${Utils.today()}"></td>
+	<td class="py-1 px-2"><select class="leave-session w-full text-xs border rounded px-1.5 py-1"><option>Sáng</option><option>Chiều</option></select></td>
+	<td class="py-1 px-2"><input type="number" class="leave-period w-full text-xs border rounded px-1.5 py-1 text-center" min="1" max="10" value="1"></td>
+	<td class="py-1 px-2"><input type="text" class="leave-class w-full text-xs border rounded px-1.5 py-1" placeholder="10A1"></td>
+	<td class="py-1 px-2"><input type="text" class="leave-subject w-full text-xs border rounded px-1.5 py-1" value="${u.subject || ""}"></td>
+	<td class="py-1 px-2"><input type="number" class="leave-ppct w-full text-xs border rounded px-1.5 py-1 text-center" min="1" value="1"></td>
+	<td class="py-1 px-2"><input type="text" class="leave-lesson w-full text-xs border rounded px-1.5 py-1" placeholder="Tên bài"></td>
+	<td class="py-1 px-2 text-center"><button type="button" onclick="this.closest('tr').remove()" class="text-rose-600 text-xs">✕</button></td>`;
 				tbody.appendChild(tr);
 			}
 			async function handleSaveLeaveRequest(e) {

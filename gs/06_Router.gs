@@ -30,7 +30,35 @@ function routeApiRequest_(data) {
   let lock, lockAcquired = false;
 
   try {
-    const identity = authenticateRequest_(data.idToken);
+    if (action === 'createSession') {
+      return jsonResponse_(createSession_(data.idToken, data.deviceInfo));
+    }
+    if (action === 'refreshSession') {
+      return jsonResponse_(refreshSession_(data.refreshToken));
+    }
+    if (action === 'revokeSession') {
+      return jsonResponse_(revokeSession_(data.refreshToken));
+    }
+
+    if (!data.accessToken) {
+      return jsonResponse_({
+        success: false,
+        code: 'UNAUTHORIZED',
+        error: 'Thiếu Access Token. Vui lòng đăng nhập.',
+        requestId: requestId
+      });
+    }
+
+    const identity = validateAccessToken_(data.accessToken);
+    if (!identity) {
+      return jsonResponse_({
+        success: false,
+        code: 'TOKEN_EXPIRED',
+        error: 'Phiên đăng nhập hết hạn hoặc không hợp lệ.',
+        requestId: requestId
+      });
+    }
+
     authorizeAction_(identity, action);
 
     if (READ_ACTIONS_.has(action)) {
@@ -97,7 +125,7 @@ function routeApiRequest_(data) {
       requestId: requestId
     });
   } finally {
-    if (lockAcquired && lock.hasLock()) lock.releaseLock();
+    if (lockAcquired && lock && lock.hasLock()) lock.releaseLock();
   }
 }
 
