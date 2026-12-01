@@ -1267,26 +1267,24 @@
 					this.accessExpiresAt = 0;
 				}
 				loadFromStorage() {
-					try {
-						const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
-						if (!raw) return false;
-						const s = JSON.parse(raw);
-						if (!s.accessToken || !s.refreshToken) return false;
-						this.accessToken = s.accessToken;
-						this.refreshToken = s.refreshToken;
-						this.user = s.user;
-						this.accessExpiresAt = s.accessExpiresAt || 0;
-						const remaining = this.accessExpiresAt - Date.now();
-						if (remaining < 60000) {
-							this.refresh().catch(() => this.clear());
-						} else {
-							this.scheduleRefresh();
-						}
-						return true;
-					} catch (e) {
-						return false;
-					}
-				}
+                  try {
+                    const raw = localStorage.getItem(this.storageKey);
+                    if (!raw) return false;
+
+                    const s = JSON.parse(raw);
+                    if (!s.accessToken || !s.refreshToken) return false;
+
+                    this.accessToken = s.accessToken;
+                    this.refreshToken = s.refreshToken;
+                    this.user = s.user;
+                    this.accessExpiresAt = s.accessExpiresAt || 0;
+
+                    return true;
+                  } catch (e) {
+                    console.error("Lỗi đọc session từ bộ nhớ:", e);
+                    return false;
+                  }
+                }
 				saveToStorage(expiresInSec) {
 					this.accessExpiresAt = Date.now() + expiresInSec * 1000;
 					localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify({
@@ -1546,35 +1544,36 @@
 			}
 
 			async function loadInitialData() {
-				const savedVersion = Store.version;
-				const url = CONFIG.API_URL +
-					"?action=getInitialData" +
-					"&accessToken=" + encodeURIComponent(session.accessToken) +
-					(savedVersion ? "&v=" + savedVersion : "");
-				const res = await fetch(url);
-				const json = await res.json();
-				if (json.code === "TOKEN_EXPIRED") {
-					await session.refresh();
-					return loadInitialData();
-				}
-				if (!json.success) throw new Error(json.error || "Không tải được dữ liệu.");
-				if (json.notModified) return;
-				Store.data = {
-					staff: json.staff || [],
-					tasks: json.tasks || [],
-					registrations: json.registrations || [],
-					leaveRequests: json.leaveRequests || [],
-					disciplines: json.disciplines || [],
-					violationTypes: json.violationTypes || [],
-					students: json.students || [],
-					permissions: json.permissions || [],
-					monthPlans: json.monthPlans || [],
-					weekPlans: json.weekPlans || [],
-					user: json.user
-				};
-				Store.currentUser = json.user;
-				Store.version = json.version;
-			}
+              try {
+                const json = await apiRequest('getInitialData', { v: Store.version });
+
+                if (json.notModified) return;
+
+                Store.data = {
+                  staff: json.staff || [],
+                  tasks: json.tasks || [],
+                  registrations: json.registrations || [],
+                  leaveRequests: json.leaveRequests || [],
+                  disciplines: json.disciplines || [],
+                  violationTypes: json.violationTypes || [],
+                  students: json.students || [],
+                  permissions: json.permissions || [],
+                  monthPlans: json.monthPlans || [],
+                  weekPlans: json.weekPlans || []
+                };
+                Store.currentUser = json.user;
+                Store.version = json.version;
+
+                updateUserBar();
+                updateBadges();
+                if (typeof applyEnv === 'function') applyEnv();
+              } catch (err) {
+                console.error("Lỗi tải dữ liệu:", err);
+                if (err.message.includes("hết hạn") || err.message.includes("đăng nhập")) {
+                  openLoginModal();
+                }
+              }
+            }
 
 			function updateUserBar() {
 				const u = Store.currentUser;
@@ -3438,6 +3437,7 @@
 				document.getElementById("current-date-badge").textContent = "📅 " + days[d.getDay()] + ", " + Utils.formatDate(d);
 			}
 			async function bootstrap() {
+			    applyEnv();
 				setupDateBadge();
 				if (session.loadFromStorage()) {
 					try {
