@@ -99,6 +99,9 @@ const ACTION_PERMS_ = {
   downloadKpiEvidence: PERMISSIONS.KPI_READ_SELF,
   GoiYDayBu: PERMISSIONS.LEAVE_ASSIGN,
   getAuditHistory: PERMISSIONS.KPI_READ_ALL,
+  createSession: 'public',
+  refreshSession: 'public',
+  revokeSession: 'public',
 };
 
 const AUDIT_HEADERS_ = [
