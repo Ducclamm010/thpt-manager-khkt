@@ -1,6 +1,16 @@
 function getPlanFolder_(folderName) {
-  const folders = DriveApp.getFoldersByName(folderName);
-  return folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+  const sheetId = SpreadsheetApp.getActiveSpreadsheet().getId();
+  const sheetFile = DriveApp.getFileById(sheetId);
+
+  const parents = sheetFile.getParents();
+  const parentFolder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+
+  const matchingFolders = parentFolder.getFoldersByName(folderName);
+  if (matchingFolders.hasNext()) {
+    return matchingFolders.next();
+  }
+
+  return parentFolder.createFolder(folderName);
 }
 
 function getActionPlan_() {
@@ -55,7 +65,7 @@ function uploadActionPlan_(data) {
   if (bytes.length < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46) {
     return { success: false, error: 'Nội dung tải lên không phải định dạng PDF chuẩn.' };
   }
-  const folderName = type === 'month' ? 'KH tháng' : 'KH tuần';
+  const folderName = type === 'month' ? 'KH THANG' : 'KH TUAN';
   const targetFolder = getPlanFolder_(folderName);
   const safeName = safeFileName_(fileName, 120);
   const file = targetFolder.createFile(Utilities.newBlob(bytes, 'application/pdf', safeName));

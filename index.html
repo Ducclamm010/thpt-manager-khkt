@@ -36,6 +36,49 @@
 				animation: pulse-slow 1.5s infinite
 			}
 
+			@keyframes fade-in {
+				from { opacity: 0; transform: translateY(8px) scale(.98); }
+				to { opacity: 1; transform: none; }
+			}
+			@keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+			@keyframes section-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+			html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+			.animate-fade-in { animation: fade-in .2s ease-out; }
+			/* Modal: nền mờ hiện dần, khung trượt nhẹ lên */
+			[class*="fixed inset-0"] { animation: backdrop-in .2s ease-out; }
+			[class*="fixed inset-0"] > div { animation: fade-in .25s ease-out; }
+			/* Chuyển phân hệ / tab: nội dung hiện nhẹ mỗi lần được hiển thị lại */
+			section:not(.hidden),
+			[id^="leave-tab-"]:not(.hidden),
+			[id^="bgh-tab-content-"]:not(.hidden),
+			[id^="student-tab-"]:not(.hidden),
+			[id^="plan-"][id$="-content"]:not(.hidden) { animation: section-in .3s ease-out; }
+			/* Nút: chuyển màu mượt, sáng nhẹ khi rê chuột, nhấn xuống khi bấm */
+			button:not(:disabled) {
+				transition-property: background-color, border-color, color, box-shadow, transform, filter, opacity;
+				transition-duration: .2s;
+				transition-timing-function: ease;
+			}
+			button:not(:disabled):hover { filter: brightness(1.04); }
+			button:not(:disabled):active { transform: scale(.97); transition-duration: .08s; }
+			button:disabled { cursor: not-allowed; }
+			button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+				outline: 2px solid #818cf8; outline-offset: 2px;
+			}
+			/* Ô nhập liệu: viền và bóng đổi mượt khi focus */
+			input, select, textarea { transition: border-color .2s ease, box-shadow .2s ease; }
+			/* Hàng bảng đổi màu mượt */
+			tbody tr { transition: background-color .2s ease; }
+			/* Thanh cuộn mảnh */
+			*::-webkit-scrollbar { width: 8px; height: 8px; }
+			*::-webkit-scrollbar-track { background: transparent; }
+			*::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+			*::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+			/* Người dùng bật chế độ giảm chuyển động thì tắt hiệu ứng */
+			@media (prefers-reduced-motion: reduce) {
+				*, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+			}
+
 			@media print {
 				body * {
 					visibility: hidden
@@ -66,7 +109,7 @@
 	<body class="bg-slate-50 min-h-screen text-slate-800 flex flex-col">
 
 		<header class="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-50 shadow-sm no-print flex-shrink-0">
-			<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
+			<div class="w-full max-w-[2200px] mx-auto px-4 sm:px-6 xl:px-10 2xl:px-14 h-14 flex items-center justify-between">
 				<div class="flex items-center gap-3 cursor-pointer" onclick="goToHome()">
 					<img src="logo.jpg" alt="Logo" class="w-10 h-10 object-contain rounded-full shadow-md border border-slate-200 bg-white p-0.5" onerror="this.src='https://placehold.co/80x80?text=THPT'">
 					<div>
@@ -91,7 +134,7 @@
 			</div>
 		</header>
 
-		<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4 flex-1 w-full flex flex-col justify-start">
+		<main class="w-full max-w-[2200px] mx-auto px-4 sm:px-6 xl:px-10 2xl:px-14 py-3 sm:py-4 flex-1 flex flex-col justify-start">
 
 			<div id="substitute-alert-banner" class="hidden mb-3 bg-gradient-to-r from-amber-500 to-rose-500 rounded-xl px-4 py-2.5 text-white shadow-md flex items-center justify-between gap-3 flex-shrink-0">
 				<div class="flex items-center gap-2.5">
@@ -107,6 +150,7 @@
 			<section id="portal-section" class="flex flex-col justify-between h-full space-y-3 sm:space-y-4">
 				<div class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shadow-xl border border-indigo-500/20 flex-shrink-0">
 					<div class="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,rgba(99,102,241,0.3),transparent_70%)] pointer-events-none"></div>
+						<div class="absolute -right-20 -bottom-20 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none"></div>
 					<div class="relative p-4 sm:p-5 lg:p-6 flex flex-col lg:flex-row items-center justify-between gap-5">
 						<div class="space-y-2 lg:space-y-3 flex-1 text-center lg:text-left">
 							<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 backdrop-blur-md shadow-sm">
@@ -114,7 +158,7 @@
 								{4}
 							</div>
 							<div>
-								<h2 class="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-white drop-shadow-sm uppercase">{5}</h2>
+								<h2 class="text-xl sm:text-2xl lg:text-3xl 2xl:text-4xl font-black tracking-tight text-white drop-shadow-sm uppercase">{5}</h2>
 								<p class="text-indigo-200 text-xs sm:text-sm mt-1 max-w-2xl leading-snug line-clamp-2">{6}</p>
 							</div>
 							<div class="pt-1 flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] sm:text-xs text-indigo-300 font-medium justify-center lg:justify-start">
@@ -123,7 +167,7 @@
 								<span id="current-date-badge" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 flex items-center gap-1.5">📅 Ngày hôm nay</span>
 							</div>
 						</div>
-						<div class="w-full lg:w-[380px] xl:w-[440px] h-36 sm:h-44 rounded-xl overflow-hidden border-2 border-white/20 shadow-2xl relative flex-shrink-0 group">
+						<div class="w-full lg:w-[42%] xl:w-[40%] 2xl:w-[36%] h-40 sm:h-48 lg:h-56 2xl:h-64 rounded-xl overflow-hidden border-2 border-white/20 shadow-2xl relative flex-shrink-0 group">
 							<img src="banner.jpg" alt="Cảnh quan trường" class="w-full h-full object-cover">
 						</div>
 					</div>
@@ -134,7 +178,7 @@
 						<span class="text-xs text-slate-400 font-medium">Bấm vào thẻ để chuyển đến phân hệ</span>
 					</div>
 					<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-3.5 flex-1 items-stretch">
-						<div onclick="navigateToModule('kpi_me')" class="relative group bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 hover:border-indigo-500 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
+						<div onclick="navigateToModule('kpi_me')" class="relative group bg-white p-3.5 sm:p-4 2xl:p-5 rounded-2xl border border-slate-200/90 hover:border-indigo-500 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
 							<div id="kpi-badge-tile" class="hidden absolute -top-2 -right-2 bg-rose-600 text-white font-extrabold text-[10px] px-2.5 py-0.5 rounded-full shadow-lg border-2 border-white animate-badge z-10">0 việc cần làm</div>
 							<div class="space-y-2">
 								<div class="flex items-center justify-between">
@@ -147,7 +191,7 @@
 								</div>
 							</div>
 						</div>
-						<div onclick="navigateToModule('kpi_bgh')" class="relative group bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 hover:border-amber-500 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
+						<div onclick="navigateToModule('kpi_bgh')" class="relative group bg-white p-3.5 sm:p-4 2xl:p-5 rounded-2xl border border-slate-200/90 hover:border-amber-500 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
 							<div id="kpi-bgh-badge-tile" class="hidden absolute -top-2 -right-2 bg-rose-600 text-white font-extrabold text-[10px] px-2.5 py-0.5 rounded-full shadow-lg border-2 border-white animate-badge z-10">0 việc cần chấm điểm</div>
 							<div class="space-y-2">
 								<div class="flex items-center justify-between">
@@ -160,7 +204,7 @@
 								</div>
 							</div>
 						</div>
-						<div onclick="navigateToModule('students')" class="group bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 hover:border-emerald-500 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
+						<div onclick="navigateToModule('students')" class="group bg-white p-3.5 sm:p-4 2xl:p-5 rounded-2xl border border-slate-200/90 hover:border-emerald-500 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
 							<div class="space-y-2">
 								<div class="flex items-center justify-between">
 									<div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg group-hover:bg-emerald-600 group-hover:text-white transition duration-300 shadow-sm">👨‍🎓</div>
@@ -172,7 +216,7 @@
 								</div>
 							</div>
 						</div>
-						<div onclick="navigateToModule('leave')" class="relative group bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 hover:border-rose-400 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
+						<div onclick="navigateToModule('leave')" class="relative group bg-white p-3.5 sm:p-4 2xl:p-5 rounded-2xl border border-slate-200/90 hover:border-rose-400 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
 							<div id="substitute-badge-tile" class="hidden absolute -top-2 -right-2 bg-rose-600 text-white font-extrabold text-[10px] px-2.5 py-0.5 rounded-full shadow-lg border-2 border-white animate-badge z-10">🔔 Dạy thay mới!</div>
 							<div class="space-y-2">
 								<div class="flex items-center justify-between">
@@ -185,7 +229,7 @@
 								</div>
 							</div>
 						</div>
-						<div onclick="navigateToModule('actionplan')" class="group bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 hover:border-amber-400 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
+						<div onclick="navigateToModule('actionplan')" class="group bg-white p-3.5 sm:p-4 2xl:p-5 rounded-2xl border border-slate-200/90 hover:border-amber-400 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between shadow-sm">
 							<div class="space-y-2">
 								<div class="flex items-center justify-between">
 									<div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-lg group-hover:bg-amber-600 group-hover:text-white transition duration-300 shadow-sm">📅</div>
@@ -503,7 +547,7 @@
 				</div>
 			</section>
 
-			<section id="students-section" class="hidden max-w-7xl mx-auto p-1 sm:p-2 space-y-5 text-slate-800">
+			<section id="students-section" class="hidden w-full p-1 sm:p-2 space-y-5 text-slate-800">
 				<div class="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-end">
 					<div class="flex items-center bg-slate-100 p-1.5 rounded-xl text-xs font-bold">
 						<button id="tab-btn-entry" onclick="switchStudentTab('entry')" class="px-4 py-2 rounded-lg bg-white text-indigo-700 shadow-sm transition">✏️ Nhập Dữ Liệu</button>
@@ -542,7 +586,7 @@
 						</div>
 						<div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
 							<button type="reset" onclick="onResetForm()" class="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-bold transition">Làm lại</button>
-							<button type="submit" id="btn-save-violation" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md transition flex items-center gap-2"><span>💾</span> Lưu Lên dataHS</button>
+							<button type="submit" id="btn-save-violation" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md hover:shadow-lg hover:shadow-indigo-200 transition flex items-center gap-2"><span>💾</span> Lưu Lên dataHS</button>
 						</div>
 					</form>
 				</div>
@@ -2635,6 +2679,47 @@
 				else renderWeekPlans();
 			}
 
+			function planPeriodBadge(label, tone) {
+				const cls = tone === 'indigo' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-amber-50 text-amber-800 border-amber-200';
+				return '<span class="inline-flex items-center px-2.5 py-1 rounded-lg font-bold text-xs border ' + cls + '">' + (label || '') + '</span>';
+			}
+
+			function planFileCell(p) {
+				return p.hasFile
+					? '<span class="inline-flex items-center gap-1.5 font-semibold text-slate-800"><span class="text-rose-600 text-base">📕</span> ' + (p.fileName || '') + '</span>'
+					: '<span class="text-slate-400 italic">Chưa có tệp đính kèm</span>';
+			}
+
+			function planActionButtons(type, p, canWrite) {
+				const xemCls = p.hasFile ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-300 cursor-not-allowed';
+				const dlCls = p.hasFile ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-slate-100 text-slate-300 cursor-not-allowed';
+				const dis = p.hasFile ? '' : 'disabled';
+				let html = '';
+				if (canWrite) {
+					html += '<button onclick="openUploadDocModal(\'' + type + '\',\'' + p.id + '\')" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-bold text-xs shadow-sm transition mr-1.5 inline-flex items-center gap-1"><span>✏️</span> ' + (p.hasFile ? 'Đổi tệp' : 'Tải tệp') + '</button>';
+				}
+				html += '<button onclick="viewPlanFile(\'' + type + '\',\'' + p.id + '\')" ' + dis + ' class="px-2.5 py-1.5 ' + xemCls + ' rounded-lg font-bold text-xs border border-indigo-200/50 transition mr-1.5 inline-flex items-center gap-1"><span>👁️</span> Xem</button>';
+				html += '<button onclick="downloadPlanFile(\'' + type + '\',\'' + p.id + '\')" ' + dis + ' class="px-2.5 py-1.5 ' + dlCls + ' rounded-lg font-bold text-xs border border-slate-200 transition inline-flex items-center gap-1"><span>⬇</span> Tải xuống</button>';
+				return html;
+			}
+
+			async function downloadPlanFile(type, id) {
+				try {
+					const res = await apiRequest("getActionPlanFile", { type, id });
+					const bytes = atob(res.fileData);
+					const arr = new Uint8Array(bytes.length);
+					for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
+					const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+					const a = document.createElement("a");
+					a.href = url;
+					a.download = res.fileName || "ke_hoach.pdf";
+					a.click();
+					setTimeout(() => URL.revokeObjectURL(url), 1000);
+				} catch (err) {
+					alert("Lỗi tải tệp: " + err.message);
+				}
+			}
+
 			function renderMonthPlans() {
 				const plans = Store.data.monthPlans.slice().sort((a, b) => (a.periodNum || 0) - (b.periodNum || 0));
 				const tbody = document.getElementById("plan-month-table-body");
@@ -2644,16 +2729,13 @@
 				}
 				const canWrite = Utils.hasPerm("plan.write");
 				tbody.innerHTML = plans.map((p, i) =>
-					'<tr class="hover:bg-slate-50">' +
-					'<td class="py-2 px-4 text-center text-xs text-slate-500">' + (i + 1) + '</td>' +
-					'<td class="py-2 px-4 text-xs font-bold">' + (p.periodLabel || "") + '</td>' +
-					'<td class="py-2 px-4 text-xs">' + (p.title || "") + '</td>' +
-					'<td class="py-2 px-4 text-xs">' + (p.fileName || "—") + '</td>' +
-					'<td class="py-2 px-4 text-xs text-slate-500">' + (p.updatedAt || "—") + '</td>' +
-					'<td class="py-2 px-4 text-center">' +
-					(p.hasFile ? '<button onclick="viewPlanFile(\'month\',\'' + p.id + '\')" class="text-xs text-indigo-600 hover:underline mr-2">Xem</button>' : '') +
-					(canWrite ? '<button onclick="openUploadDocModal(\'month\',\'' + p.id + '\')" class="text-xs text-amber-600 hover:underline">Sửa</button>' : '') +
-					'</td>' +
+					'<tr class="hover:bg-amber-50/40 transition">' +
+					'<td class="py-3 px-4 text-center font-bold text-slate-400">' + (i + 1) + '</td>' +
+					'<td class="py-3 px-4">' + planPeriodBadge(p.periodLabel, 'amber') + '</td>' +
+					'<td class="py-3 px-4 font-bold text-slate-900">' + (p.title || '') + '</td>' +
+					'<td class="py-3 px-4">' + planFileCell(p) + '</td>' +
+					'<td class="py-3 px-4 text-slate-500 text-xs">' + (p.updatedAt || '--') + '</td>' +
+					'<td class="py-3 px-4 text-center whitespace-nowrap">' + planActionButtons('month', p, canWrite) + '</td>' +
 					'</tr>'
 				).join("");
 			}
@@ -2686,16 +2768,13 @@
 				}
 				const canWrite = Utils.hasPerm("plan.write");
 				tbody.innerHTML = pageList.map((p, i) =>
-					'<tr class="hover:bg-slate-50">' +
-					'<td class="py-2 px-4 text-center text-xs text-slate-500">' + (start + i + 1) + '</td>' +
-					'<td class="py-2 px-4 text-xs font-bold">' + (p.periodLabel || "") + '</td>' +
-					'<td class="py-2 px-4 text-xs">' + (p.title || "") + '</td>' +
-					'<td class="py-2 px-4 text-xs">' + (p.fileName || "—") + '</td>' +
-					'<td class="py-2 px-4 text-xs text-slate-500">' + (p.updatedAt || "—") + '</td>' +
-					'<td class="py-2 px-4 text-center">' +
-					(p.hasFile ? '<button onclick="viewPlanFile(\'week\',\'' + p.id + '\')" class="text-xs text-indigo-600 hover:underline mr-2">Xem</button>' : '') +
-					(canWrite ? '<button onclick="openUploadDocModal(\'week\',\'' + p.id + '\')" class="text-xs text-amber-600 hover:underline">Sửa</button>' : '') +
-					'</td>' +
+					'<tr class="hover:bg-amber-50/40 transition">' +
+					'<td class="py-3 px-4 text-center font-bold text-slate-400">' + (start + i + 1) + '</td>' +
+					'<td class="py-3 px-4">' + planPeriodBadge(p.periodLabel, 'indigo') + '</td>' +
+					'<td class="py-3 px-4 font-bold text-indigo-950">' + (p.title || '') + '</td>' +
+					'<td class="py-3 px-4">' + planFileCell(p) + '</td>' +
+					'<td class="py-3 px-4 text-slate-500 text-xs">' + (p.updatedAt || '--') + '</td>' +
+					'<td class="py-3 px-4 text-center whitespace-nowrap">' + planActionButtons('week', p, canWrite) + '</td>' +
 					'</tr>'
 				).join("");
 			}
