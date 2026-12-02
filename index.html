@@ -1744,31 +1744,36 @@
 				else list = incomplete;
 				const tbody = document.getElementById("my-tasks-table");
 				if (list.length === 0) {
-					tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-400 text-sm">Không có nhiệm vụ</td></tr>';
+					tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-400">Không có nhiệm vụ</td></tr>';
 				} else {
 					tbody.innerHTML = list.map(it => {
-						const t = it.task || {};
-						const hasEvidence = it.reg.evidence && it.reg.evidence.startsWith("FILE:");
-						const evidenceCell = hasEvidence ?
-							'<button onclick="downloadEvidence(\'' + it.reg.evidence.slice(5).split("|")[0] + '\')" class="text-indigo-600 hover:underline text-xs">📎 Xem</button>' :
-							'<span class="text-slate-400 text-xs">—</span>';
-						const scoreCell = it.reg.finalScore != null ?
-							'<span class="font-bold text-emerald-600">' + it.reg.finalScore + '</span>' :
-							'<span class="text-slate-400 text-xs">Chưa chấm</span>';
-						let actionCell = "";
-						if (it.reg.level === "Đã xong") actionCell = '<span class="text-emerald-600 text-xs">✓ Hoàn thành</span>';
-						else if (it.reg.level === "Chờ nghiệm thu") actionCell = '<span class="text-amber-600 text-xs">⏳ Chờ duyệt</span>';
-						else actionCell = '<button onclick="openEvidenceModal(\'' + it.reg.taskId + '\',\'' + (it.reg.teacherName || "") + '\')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 py-1.5 rounded-lg">📤 Báo cáo</button>';
-						return '<tr class="hover:bg-slate-50">' +
-							'<td class="py-3 px-4 font-bold text-indigo-600 text-xs">' + (t.id || it.reg.taskId) + '</td>' +
-							'<td class="py-3 px-4 text-xs">' + (t.title || "") + '</td>' +
-							'<td class="py-3 px-4 text-center text-xs font-bold">' + (it.reg.baseScore || t.score || 0) + '</td>' +
-							'<td class="py-3 px-4 text-center"><span class="text-xs px-2 py-1 rounded-full ' + (it.reg.level === "Đã xong" ? "bg-emerald-100 text-emerald-700" : it.reg.level === "Chờ nghiệm thu" ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-600") + '">' + (it.reg.level || "") + '</span></td>' +
-							'<td class="py-3 px-4 text-center">' + evidenceCell + '</td>' +
-							'<td class="py-3 px-4 text-center">' + scoreCell + '</td>' +
-							'<td class="py-3 px-4 text-center">' + actionCell + '</td>' +
-							'</tr>';
-					}).join("");
+				const t = it.task || {};
+				const r = it.reg;
+				const lvl = r.level || "";
+				let levelBadge;
+				if (lvl === "Đã xong") levelBadge = '<span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700 border border-emerald-200 whitespace-nowrap">✓ ' + lvl + '</span>';
+				else if (lvl === "Chờ nghiệm thu") levelBadge = '<span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">⏳ ' + lvl + '</span>';
+				else levelBadge = '<span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">⚙️ ' + (lvl || "Đang thực hiện") + '</span>';
+				const evidenceCell = r.evidence && r.evidence.startsWith("FILE:")
+					? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium px-2.5 py-1.5 rounded border border-slate-200 transition">📎 Xem</button>'
+					: '<span class="text-slate-400 text-xs">—</span>';
+				const scoreCell = r.finalScore != null
+					? '<span class="font-bold text-emerald-600 whitespace-nowrap">' + r.finalScore + ' / ' + (r.baseScore || t.score || 0) + '</span>'
+					: '<span class="inline-block text-[11px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 whitespace-nowrap">Chờ BGH chấm</span>';
+				let actionCell;
+				if (lvl === "Đã xong") actionCell = '<span class="text-xs text-emerald-600 font-semibold">✓ Hoàn tất</span>';
+				else if (lvl === "Chờ nghiệm thu") actionCell = '<span class="text-xs text-amber-600 font-semibold">⏳ Chờ duyệt</span>';
+				else actionCell = '<button onclick="openEvidenceModal(\'' + r.taskId + '\',\'' + (r.teacherName || "") + '\')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">📤 Báo cáo</button>';
+				return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
+					'<td class="py-3 px-4 font-semibold text-indigo-600">' + (t.id || r.taskId) + '</td>' +
+					'<td class="py-3 px-4 font-medium text-slate-800">' + (t.title || "") + '<br><span class="text-[11px] text-slate-400">Hạn: ' + (t.deadline || "--") + '</span></td>' +
+					'<td class="py-3 px-4 text-center font-semibold text-slate-700">' + (r.baseScore || t.score || 0) + '</td>' +
+					'<td class="py-3 px-4 text-center">' + levelBadge + '</td>' +
+					'<td class="py-3 px-4 text-center">' + evidenceCell + '</td>' +
+					'<td class="py-3 px-4 text-center">' + scoreCell + '</td>' +
+					'<td class="py-3 px-4 text-center">' + actionCell + '</td>' +
+					'</tr>';
+			}).join("");
 				}
 				renderKpiWarehouse();
 			}
@@ -1797,25 +1802,27 @@
 				document.getElementById("btn-next-page").disabled = Store.page >= totalPages;
 				const tbody = document.getElementById("available-tasks-table");
 				if (pageList.length === 0) {
-					tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-400 text-sm">Không có nhiệm vụ</td></tr>';
+					tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-400">Không có nhiệm vụ</td></tr>';
 				} else {
 					tbody.innerHTML = pageList.map(t => {
-						const isMine = myTaskIds.has(t.id);
-						const isFull = t.status === "Hết việc";
-						let action = "";
-						if (isMine) action = '<span class="text-xs text-emerald-600 font-semibold">✓ Đã nhận</span>';
-						else if (isFull) action = '<span class="text-xs text-slate-400">Hết việc</span>';
-						else action = '<button onclick="registerTask(\'' + t.id + '\')" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-2.5 py-1.5 rounded-lg">Đăng ký</button>';
-						return '<tr class="hover:bg-slate-50">' +
-							'<td class="py-3 px-4 font-bold text-indigo-600 text-xs">' + t.id + '</td>' +
-							'<td class="py-3 px-4"><div class="text-xs font-semibold">' + t.title + '</div><div class="text-[11px] text-slate-500 line-clamp-1">' + (t.desc || "") + '</div></td>' +
-							'<td class="py-3 px-4 text-center text-xs font-bold">' + (t.score || 0) + '</td>' +
-							'<td class="py-3 px-4 text-center text-xs">' + (t.deadline || "—") + '</td>' +
-							'<td class="py-3 px-4 text-center text-xs">' + (t.quota || 0) + '</td>' +
-							'<td class="py-3 px-4 text-center"><span class="text-xs px-2 py-1 rounded-full ' + (isFull ? "bg-slate-100 text-slate-600" : "bg-emerald-100 text-emerald-700") + '">' + (t.status || "") + '</span></td>' +
-							'<td class="py-3 px-4 text-center">' + action + '</td>' +
-							'</tr>';
-					}).join("");
+					const isMine = myTaskIds.has(t.id);
+					const isFull = t.status === "Hết việc";
+					const statusCls = isFull ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+					let action = "";
+					if (isMine) action = '<span class="inline-flex items-center justify-center min-w-[110px] px-3.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-300 shadow-sm whitespace-nowrap gap-1">✓ Đã nhận</span>';
+					else if (isFull) action = '<span class="inline-flex items-center justify-center min-w-[110px] px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-400 border border-slate-200 whitespace-nowrap">Hết việc</span>';
+					else action = '<button onclick="registerTask(\'' + t.id + '\')" class="inline-flex items-center justify-center min-w-[110px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition whitespace-nowrap">Đăng ký</button>';
+					return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
+						'<td class="py-3 px-4 font-bold text-slate-800">' + t.id + '</td>' +
+						'<td class="py-3 px-4"><div class="font-semibold text-slate-900">' + t.title + '</div><div class="text-xs text-slate-500 mt-0.5 line-clamp-2">' + (t.desc || "") + '</div>' +
+							(t.creatorName ? '<div class="text-[11px] text-indigo-600 font-medium mt-1">👤 Người giao: ' + t.creatorName + '</div>' : '') + '</td>' +
+						'<td class="py-3 px-4 text-center font-bold text-indigo-600">' + (t.score || 0) + '</td>' +
+						'<td class="py-3 px-4 text-center text-slate-600 text-xs">' + (t.deadline || "—") + '</td>' +
+						'<td class="py-3 px-4 text-center text-xs text-slate-500">' + (t.quota || 0) + ' người</td>' +
+						'<td class="py-3 px-4 text-center"><span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ' + statusCls + '">' + (t.status || "") + '</span></td>' +
+						'<td class="py-3 px-4 text-center">' + action + '</td>' +
+						'</tr>';
+				}).join("");
 				}
 			}
 
@@ -1872,25 +1879,28 @@
 				tbody.innerHTML = pageList.map(r => {
 					const t = taskMap[r.taskId] || {};
 					const hasEvidence = r.evidence && r.evidence.startsWith("FILE:");
-					const evidenceCell = hasEvidence ?
-						'<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-indigo-600 text-xs">📎 Xem</button>' :
-						'<span class="text-slate-400 text-xs">—</span>';
+					const evidenceCell = hasEvidence
+						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium px-2.5 py-1.5 rounded border border-slate-200 transition">📎 Xem</button>'
+						: '<span class="text-slate-400 text-xs">—</span>';
 					const canGrade = r.level === "Chờ nghiệm thu";
-					const scoreInput = canGrade ?
-						'<input type="number" id="grade-' + r.taskId + '-' + r.teacherCode + '" min="0" max="' + (r.baseScore || 0) + '" value="' + (r.baseScore || 0) + '" class="w-14 text-xs border rounded px-1 py-0.5 text-center">' :
-						(r.finalScore != null ? '<span class="font-bold text-emerald-600 text-xs">' + r.finalScore + '</span>' : '<span class="text-slate-400 text-xs">—</span>');
-					const actionCell = canGrade ?
-						'<button onclick="gradeTask(\'' + r.teacherCode + '\',\'' + r.taskId + '\')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2 py-1 rounded">Chấm</button>' :
-						'<span class="text-slate-400 text-xs">—</span>';
-					return '<tr class="hover:bg-slate-50">' +
-						'<td class="py-3 px-4"><div class="text-xs font-bold text-indigo-600">' + (t.id || r.taskId) + '</div><div class="text-[11px] text-slate-600 line-clamp-2">' + (t.title || "") + '</div></td>' +
-						'<td class="py-3 px-3"><div class="text-xs font-semibold">' + (r.teacherName || r.teacherCode) + '</div><div class="text-[10px] text-slate-500">' + r.teacherCode + '</div></td>' +
-						'<td class="py-3 px-2 text-center text-xs font-bold">' + (r.baseScore || 0) + '</td>' +
-						'<td class="py-3 px-2 text-center text-[11px]">' + (t.deadline || "—") + '</td>' +
-						'<td class="py-3 px-2 text-center">' + evidenceCell + '</td>' +
-						'<td class="py-3 px-2 text-center"><span class="text-[11px] px-2 py-1 rounded-full ' + (r.level === "Đã xong" ? "bg-emerald-100 text-emerald-700" : r.level === "Chờ nghiệm thu" ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-600") + '">' + r.level + '</span></td>' +
-						'<td class="py-3 px-2 text-center">' + scoreInput + '</td>' +
-						'<td class="py-3 px-2 text-center">' + actionCell + '</td>' +
+					const lvlCls = r.level === "Đã xong" ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+						: r.level === "Chờ nghiệm thu" ? 'bg-amber-50 text-amber-800 border-amber-300'
+						: 'bg-blue-50 text-blue-700 border-blue-200';
+					const scoreInput = canGrade
+						? '<input type="number" id="grade-' + r.taskId + '-' + r.teacherCode + '" min="0" max="' + (r.baseScore || 0) + '" value="' + (r.baseScore || 0) + '" class="w-14 border border-slate-300 rounded px-1.5 py-1 text-center font-bold text-indigo-600 focus:ring-1 focus:ring-indigo-500 focus:outline-none">'
+						: (r.finalScore != null ? '<span class="font-bold text-emerald-600">' + r.finalScore + '</span>' : '<span class="text-slate-400 text-xs">—</span>');
+					const actionCell = canGrade
+						? '<button onclick="gradeTask(\'' + r.teacherCode + '\',\'' + r.taskId + '\')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">Chấm</button>'
+						: '<span class="text-slate-400 text-xs">—</span>';
+					return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
+						'<td class="py-3.5 px-4 break-words"><div class="font-bold text-indigo-600">' + (t.id || r.taskId) + '</div><div class="text-xs font-semibold text-slate-800 mt-0.5">' + (t.title || "") + '</div></td>' +
+						'<td class="py-3.5 px-3"><div class="font-bold text-slate-800">' + (r.teacherName || r.teacherCode) + '</div><div class="text-xs text-slate-400">(' + r.teacherCode + ')</div></td>' +
+						'<td class="py-3.5 px-2 text-center font-bold text-slate-700">' + (r.baseScore || 0) + '</td>' +
+						'<td class="py-3.5 px-2 text-center text-xs text-slate-600">' + (t.deadline || "—") + '</td>' +
+						'<td class="py-3.5 px-2 text-center">' + evidenceCell + '</td>' +
+						'<td class="py-3.5 px-2 text-center"><span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ' + lvlCls + '">' + (r.level || "") + '</span></td>' +
+						'<td class="py-3.5 px-2 text-center">' + scoreInput + '</td>' +
+						'<td class="py-3.5 px-2 text-center">' + actionCell + '</td>' +
 						'</tr>';
 				}).join("");
 			}
@@ -1921,18 +1931,20 @@
 				tbody.innerHTML = pageList.map(t => {
 					const regs = regsByTask[t.id] || [];
 					const done = regs.filter(r => r.level === "Đã xong").length;
-					return '<tr class="hover:bg-slate-50">' +
-						'<td class="py-3 px-3 font-bold text-indigo-600 text-xs">' + t.id + '</td>' +
-						'<td class="py-3 px-3 text-xs font-semibold">' + t.title + '</td>' +
-						'<td class="py-3 px-3 text-[11px] text-slate-600 line-clamp-2">' + (t.desc || "") + '</td>' +
-						'<td class="py-3 px-3 text-xs">' + (t.creatorName || "BGH") + '</td>' +
-						'<td class="py-3 px-2 text-center text-xs">' + (t.deadline || "—") + '</td>' +
-						'<td class="py-3 px-2 text-center text-xs font-bold">' + (t.score || 0) + '</td>' +
-						'<td class="py-3 px-3 text-center"><div class="text-xs font-bold ' + (done >= (t.quota || 1) ? "text-emerald-600" : "text-amber-600") + '">' + done + '/' + (t.quota || 1) + '</div></td>' +
-						'<td class="py-3 px-3 text-center whitespace-nowrap">' +
-						'<button onclick="openEditTaskModal(\'' + t.id + '\')" class="text-xs text-indigo-600 hover:underline mr-1">Sửa</button>' +
-						'<button onclick="deleteTask(\'' + t.id + '\')" class="text-xs text-rose-600 hover:underline">Xóa</button>' +
-						'</td>' +
+					const ok = done >= (t.quota || 1);
+					const progCls = ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-300';
+					return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
+						'<td class="py-3.5 px-3 font-extrabold text-indigo-600">' + t.id + '</td>' +
+						'<td class="py-3.5 px-3 font-bold text-slate-900">' + (t.title || "--") + '</td>' +
+						'<td class="py-3.5 px-3 text-xs text-slate-600 leading-relaxed">' + (t.desc || '<span class="italic text-slate-400">Không có chi tiết</span>') + '</td>' +
+						'<td class="py-3.5 px-3 text-xs font-semibold text-slate-700">👤 ' + (t.creatorName || "BGH") + '</td>' +
+						'<td class="py-3.5 px-2 text-center text-xs font-medium text-slate-600">' + (t.deadline || "—") + '</td>' +
+						'<td class="py-3.5 px-2 text-center font-extrabold text-indigo-600">' + (t.score || 0) + '</td>' +
+						'<td class="py-3.5 px-3 text-center whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ' + progCls + '">' + done + '/' + (t.quota || 1) + '</span></td>' +
+						'<td class="py-3.5 px-3 text-center whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
+							'<button onclick="openEditTaskModal(\'' + t.id + '\')" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-200 transition text-xs font-semibold">✏️ Sửa</button>' +
+							'<button onclick="deleteTask(\'' + t.id + '\')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition text-xs font-semibold">🗑️ Xóa</button>' +
+						'</div></td>' +
 						'</tr>';
 				}).join("");
 			}
@@ -1970,22 +1982,19 @@
 				});
 				const tbody = document.getElementById("bgh-assign-table");
 				tbody.innerHTML = sorted.map((s, idx) => {
-					const st = stats[s.code] || {
-						count: 0,
-						score: 0
-					};
+					const st = stats[s.code] || { count: 0, score: 0 };
 					const options = '<option value="">-- Chọn việc --</option>' + Store.data.tasks
 						.filter(t => t.status === "Còn việc")
 						.map(t => '<option value="' + t.id + '">' + t.id + ' - ' + t.title + '</option>').join("");
-					return '<tr class="hover:bg-slate-50">' +
-						'<td class="py-2 px-4 text-center text-xs text-slate-500">' + (idx + 1) + '</td>' +
-						'<td class="py-2 px-4 font-bold text-indigo-600 text-xs">' + s.code + '</td>' +
-						'<td class="py-2 px-4 text-xs">' + s.name + '</td>' +
-						'<td class="py-2 px-4 text-xs text-slate-600">' + (s.subject || "") + '</td>' +
-						'<td class="py-2 px-4 text-center text-xs font-bold">' + st.count + '</td>' +
-						'<td class="py-2 px-4 text-center text-xs font-bold text-emerald-600">' + st.score + '</td>' +
-						'<td class="py-2 px-4"><select id="assign-task-' + s.code + '" class="w-full text-xs border rounded px-2 py-1">' + options + '</select></td>' +
-						'<td class="py-2 px-4 text-center"><button onclick="assignSingleTask(\'' + s.code + '\')" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-2.5 py-1 rounded">Giao</button></td>' +
+					return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
+						'<td class="py-3.5 px-4 text-center font-bold text-slate-400">' + (idx + 1) + '</td>' +
+						'<td class="py-3.5 px-4 font-bold text-indigo-600">' + s.code + '</td>' +
+						'<td class="py-3.5 px-4 font-bold text-slate-800">' + s.name + '</td>' +
+						'<td class="py-3.5 px-4 text-slate-600 font-medium">' + (s.subject || "") + '</td>' +
+						'<td class="py-3.5 px-4 text-center"><span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">' + st.count + '</span></td>' +
+						'<td class="py-3.5 px-4 text-center font-extrabold text-indigo-600">' + st.score + '</td>' +
+						'<td class="py-3.5 px-4"><select id="assign-task-' + s.code + '" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white focus:ring-1 focus:ring-indigo-500 focus:outline-none">' + options + '</select></td>' +
+						'<td class="py-3.5 px-4 text-center"><button onclick="assignSingleTask(\'' + s.code + '\')" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition">Giao</button></td>' +
 						'</tr>';
 				}).join("");
 			}
@@ -2540,14 +2549,14 @@
 					return;
 				}
 				tbody.innerHTML = myLeaves.map(l => {
-					const stColor = l.status === "APPROVED_BGH" ? "bg-emerald-100 text-emerald-700" : l.status === "PENDING_BGH" ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-600";
-					const stText = l.status === "APPROVED_BGH" ? "Đã duyệt" : l.status === "PENDING_BGH" ? "Chờ BGH" : "Chờ TTCM";
-					return '<tr class="hover:bg-slate-50">' +
-						'<td class="py-3 px-4 font-bold text-xs">' + l.id + '</td>' +
-						'<td class="py-3 px-4 text-xs">' + (l.timeDisplay || "") + '</td>' +
-						'<td class="py-3 px-4 text-xs">' + (l.reasonCategory || "") + '</td>' +
-						'<td class="py-3 px-4 text-center text-xs">' + (l.periods || []).length + '</td>' +
-						'<td class="py-3 px-4 text-center"><span class="text-xs px-2 py-1 rounded-full ' + stColor + '">' + stText + '</span></td>' +
+					const stCls = l.status === "APPROVED_BGH" ? "bg-emerald-100 text-emerald-800 border-emerald-200" : l.status === "PENDING_BGH" ? "bg-blue-100 text-blue-800 border-blue-200" : "bg-amber-100 text-amber-800 border-amber-200";
+					const stText = l.status === "APPROVED_BGH" ? "✓ Đã duyệt" : l.status === "PENDING_BGH" ? "Chờ BGH" : "Chờ TTCM";
+					return '<tr class="hover:bg-slate-50 transition border-b border-slate-100">' +
+						'<td class="py-3 px-4 font-bold text-slate-900">' + l.id + '</td>' +
+						'<td class="py-3 px-4 font-semibold text-indigo-700">' + (l.timeDisplay || "") + '</td>' +
+						'<td class="py-3 px-4 text-slate-600"><span class="inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 mr-1">' + (l.reasonCategory || "") + '</span></td>' +
+						'<td class="py-3 px-4 text-center font-bold text-rose-600">' + (l.periods || []).length + ' buổi</td>' +
+						'<td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-full text-xs font-semibold border ' + stCls + '">' + stText + '</span></td>' +
 						'<td class="py-3 px-4 text-center text-xs text-slate-400">—</td>' +
 						'</tr>';
 				}).join("");
@@ -2576,17 +2585,16 @@
 					});
 				});
 				tbody.innerHTML = rows.map(r => {
-					const p = r.period,
-						l = r.leave;
-					return '<tr class="hover:bg-slate-50">' +
-						'<td class="py-3 px-4 text-xs">' + p.leaveDate + ' ' + (p.dayOfWeek || "") + '</td>' +
-						'<td class="py-3 px-4 text-xs">' + l.teacherName + '</td>' +
+					const p = r.period, l = r.leave;
+					return '<tr class="hover:bg-slate-50 transition border-b border-slate-100">' +
+						'<td class="py-3 px-4 font-semibold text-indigo-700">' + p.leaveDate + ' ' + (p.dayOfWeek || "") + '</td>' +
+						'<td class="py-3 px-4 font-bold text-slate-800">' + l.teacherName + '</td>' +
 						'<td class="py-3 px-4 text-xs">' + (p.subject || "") + ' - ' + (p.class || "") + '</td>' +
 						'<td class="py-3 px-4 text-center text-xs">' + (p.periodTKB || "") + '</td>' +
 						'<td class="py-3 px-4 text-center text-xs">' + (p.periodPPCT || "") + '</td>' +
 						'<td class="py-3 px-4 text-xs">' + (p.lessonName || "") + '</td>' +
-						'<td class="py-3 px-4 text-xs">' + (p.makeupSchedule || "Chưa dạy bù") + '</td>' +
-						'<td class="py-3 px-4 text-center"><span class="text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-700">Cần dạy</span></td>' +
+						'<td class="py-3 px-4 text-xs text-slate-600">' + (p.makeupSchedule || "Chưa dạy bù") + '</td>' +
+						'<td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">Cần dạy</span></td>' +
 						'</tr>';
 				}).join("");
 			}
@@ -2611,14 +2619,14 @@
 					return;
 				}
 				tbody.innerHTML = pageList.map(l =>
-					'<tr class="hover:bg-slate-50">' +
-					'<td class="py-3 px-4 font-bold text-xs">' + l.id + '</td>' +
-					'<td class="py-3 px-4 text-xs">' + l.teacherName + '</td>' +
+					'<tr class="hover:bg-slate-50 transition border-b border-slate-100">' +
+					'<td class="py-3 px-4 font-bold text-slate-900">' + l.id + '</td>' +
+					'<td class="py-3 px-4 font-semibold text-slate-800">' + l.teacherName + '</td>' +
 					'<td class="py-3 px-4 text-xs">' + (l.timeDisplay || "") + '</td>' +
 					'<td class="py-3 px-4 text-xs">' + (l.reasonCategory || "") + '</td>' +
 					'<td class="py-3 px-4 text-center text-xs">' + (l.periods || []).length + '</td>' +
-					'<td class="py-3 px-4 text-center"><span class="text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-700">Chờ TTCM</span></td>' +
-					'<td class="py-3 px-4 text-center"><button onclick="openTtcmModal(\'' + l.id + '\')" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-2.5 py-1 rounded">Xếp lịch</button></td>' +
+					'<td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">Chờ TTCM</span></td>' +
+					'<td class="py-3 px-4 text-center"><button onclick="openTtcmModal(\'' + l.id + '\')" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition">Xếp lịch</button></td>' +
 					'</tr>'
 				).join("");
 			}
@@ -2647,14 +2655,14 @@
 				}
 				tbody.innerHTML = pageList.map(l => {
 					const subsConfirmed = (l.periods || []).filter(p => p.subTeacher).length;
-					return '<tr class="hover:bg-slate-50">' +
-						'<td class="py-3 px-4 font-bold text-xs">' + l.id + '</td>' +
-						'<td class="py-3 px-4 text-xs">' + l.teacherName + '</td>' +
+					return '<tr class="hover:bg-slate-50 transition border-b border-slate-100">' +
+						'<td class="py-3 px-4 font-bold text-slate-900">' + l.id + '</td>' +
+						'<td class="py-3 px-4 font-semibold text-slate-800">' + l.teacherName + '</td>' +
 						'<td class="py-3 px-4 text-xs">' + (l.timeDisplay || "") + '</td>' +
-						'<td class="py-3 px-4 text-xs">' + subsConfirmed + '/' + (l.periods || []).length + ' tiết</td>' +
-						'<td class="py-3 px-4 text-center text-xs">' + (l.periods || []).length + '</td>' +
-						'<td class="py-3 px-4 text-center"><span class="text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-700">Chờ BGH</span></td>' +
-						'<td class="py-3 px-4 text-center"><button onclick="approveLeave(\'' + l.id + '\')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 py-1 rounded">Duyệt</button></td>' +
+						'<td class="py-3 px-4 text-xs text-slate-600">' + subsConfirmed + '/' + (l.periods || []).length + ' tiết</td>' +
+						'<td class="py-3 px-4 text-center font-bold text-slate-700">' + (l.periods || []).length + '</td>' +
+						'<td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">Chờ BGH</span></td>' +
+						'<td class="py-3 px-4 text-center"><button onclick="approveLeave(\'' + l.id + '\')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition">Duyệt</button></td>' +
 						'</tr>';
 				}).join("");
 			}
