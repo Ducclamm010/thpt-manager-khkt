@@ -79,8 +79,15 @@ function registerTask(maGV, maViec, tenGV, dinhMuc) {
 }
 
 function getKpiEvidenceFolder_() {
-  const it = DriveApp.getFoldersByName('Minh_Chung_KPI');
-  return it.hasNext() ? it.next() : DriveApp.createFolder('Minh_Chung_KPI');
+  const folderName = 'Minh_Chung_KPI';
+  const sheetId = SpreadsheetApp.getActiveSpreadsheet().getId();
+  const sheetFile = DriveApp.getFileById(sheetId);
+
+  const parents = sheetFile.getParents();
+  const parentFolder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+
+  const it = parentFolder.getFoldersByName(folderName);
+  return it.hasNext() ? it.next() : parentFolder.createFolder(folderName);
 }
 
 function submitProof(identity, data) {

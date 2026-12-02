@@ -1880,7 +1880,7 @@
 					const t = taskMap[r.taskId] || {};
 					const hasEvidence = r.evidence && r.evidence.startsWith("FILE:");
 					const evidenceCell = hasEvidence
-						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium px-2.5 py-1.5 rounded border border-slate-200 transition">📎 Xem</button>'
+						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap" transition">📥 Tải xuống</button>'
 						: '<span class="text-slate-400 text-xs">—</span>';
 					const canGrade = r.level === "Chờ nghiệm thu";
 					const lvlCls = r.level === "Đã xong" ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
