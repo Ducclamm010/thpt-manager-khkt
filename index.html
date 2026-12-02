@@ -1592,7 +1592,7 @@
               try {
                 const json = await apiRequest('getInitialData', { v: Store.version });
 
-                if (json.notModified) return;
+                if (json.notModified) { updateBadges(); return; }
 
                 Store.data = {
                   staff: json.staff || [],
@@ -1687,14 +1687,23 @@
 				const mySubs = Store.data.leaveRequests.filter(l =>
 					l.periods && l.periods.some(p => Utils.clean(p.subTeacher) === Utils.clean(u.name))
 				);
-				if (mySubs.length > 0) {
-					const sb = document.getElementById("substitute-badge-tile");
+				const isBghUser = Utils.isBGH();
+				const isTtcmUser = (u.permissions || []).includes("leave.assign") || u.isTTCM;
+				const deptKey = Utils.clean(u.department || "");
+				let approvalCount = 0;
+				if (isBghUser) approvalCount = Store.data.leaveRequests.filter(l => l.status === "PENDING_BGH" || l.status === "PENDING_TTCM").length;
+				else if (isTtcmUser) approvalCount = Store.data.leaveRequests.filter(l => l.status === "PENDING_TTCM" && (!deptKey || Utils.clean(l.department) === deptKey)).length;
+				const sb = document.getElementById("substitute-badge-tile");
+				if (approvalCount > 0) {
+					sb.textContent = "🔔 Có " + approvalCount + " đơn cần phê duyệt";
 					sb.classList.remove("hidden");
-					document.getElementById("substitute-alert-banner").classList.remove("hidden");
+				} else if (mySubs.length > 0) {
+					sb.textContent = "🔔 Dạy thay mới!";
+					sb.classList.remove("hidden");
 				} else {
-					document.getElementById("substitute-badge-tile").classList.add("hidden");
-					document.getElementById("substitute-alert-banner").classList.add("hidden");
+					sb.classList.add("hidden");
 				}
+				document.getElementById("substitute-alert-banner").classList.toggle("hidden", mySubs.length === 0);
 			}
 
 			function renderTeacherSection() {
