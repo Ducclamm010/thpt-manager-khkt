@@ -21,7 +21,7 @@ const MAPPING = {
   '7':  process.env.SCHOOL_LOCATION || '📍 Tỉnh Y',
   '8':  process.env.SCHOOL_YEAR     || '🎓 Năm học hiện hành',
   '9':  process.env.API_URL          || 'https://script.google.com/macros/s/AKfycbyiQw91Mf5I2AjMcbfmcRJ1vYzTuUj7K-hNDLq0rYwfdylBvLzIaaYaRoOzZEqfOhNw/exec',
-  '10': CLIENT_ID
+  '10': "823837199328-abdc9isi91meo9oudg3d4emfoqcaea8k.apps.googleusercontent.com" || CLIENT_ID
 };
 
 // Placeholder 1–8 nằm trong thẻ HTML (title, h1, p...) => escape kiểu HTML.
