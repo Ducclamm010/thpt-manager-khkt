@@ -1861,11 +1861,11 @@
 				} else {
 					tbody.innerHTML = pageList.map(t => {
 					const isMine = myTaskIds.has(t.id);
-					const isFull = t.status === "Hết việc";
+					const isFull = t.status === "Đã đủ chỉ tiêu";
 					const statusCls = isFull ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
 					let action = "";
 					if (isMine) action = '<span class="inline-flex items-center justify-center min-w-[110px] px-3.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-300 shadow-sm whitespace-nowrap gap-1">✓ Đã nhận</span>';
-					else if (isFull) action = '<span class="inline-flex items-center justify-center min-w-[110px] px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-400 border border-slate-200 whitespace-nowrap">Hết việc</span>';
+					else if (isFull) action = '<span class="inline-flex items-center justify-center min-w-[110px] px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-400 border border-slate-200 whitespace-nowrap">Đã đủ chỉ tiêu</span>';
 					else action = '<button onclick="registerTask(\'' + t.id + '\')" class="inline-flex items-center justify-center min-w-[110px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition whitespace-nowrap">Đăng ký</button>';
 					return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
 						'<td class="py-3 px-4 font-bold text-slate-800">' + t.id + '</td>' +
@@ -1935,11 +1935,11 @@
 					const t = taskMap[r.taskId] || {};
 					const hasEvidence = r.evidence && r.evidence.startsWith("FILE:");
 					const evidenceCell = hasEvidence
-						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">📥 Tải xuống</button>'
+						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">⬇ Tải tệp</button>'
 						: '<span class="text-slate-400 text-xs">—</span>';
-					const canGrade = r.level === "Chờ nghiệm thu";
+					const canGrade = r.level === "⏳ Chờ nghiệm thu";
 					const lvlCls = r.level === "Đã xong" ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-						: r.level === "Chờ nghiệm thu" ? 'bg-amber-50 text-amber-800 border-amber-300'
+						: r.level === "⏳ Chờ nghiệm thu" ? 'bg-amber-50 text-amber-800 border-amber-300'
 						: 'bg-blue-50 text-blue-700 border-blue-200';
 					const scoreInput = canGrade
 						? '<input type="number" id="grade-' + r.taskId + '-' + r.teacherCode + '" min="0" max="' + (r.baseScore || 0) + '" value="' + (r.baseScore || 0) + '" class="w-14 border border-slate-300 rounded px-1.5 py-1 text-center font-bold text-indigo-600 focus:ring-1 focus:ring-indigo-500 focus:outline-none">'
