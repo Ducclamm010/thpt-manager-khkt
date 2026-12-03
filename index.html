@@ -1666,9 +1666,24 @@
 				updateBadges();
 			}
 
-			function updateBadges() {
+			function updateLeaveTabCounts() {
 				const u = Store.currentUser;
 				if (!u) return;
+				const all = Store.data.leaveRequests || [];
+				const myLeaves = all.filter(l => l.teacherCode === u.code);
+				const mySubs = all.filter(l => l.periods && l.periods.some(p => Utils.clean(p.subTeacher) === Utils.clean(u.name)));
+				const dept = u.department || "";
+				const ttcmPending = all.filter(l => l.status === "PENDING_TTCM" && (!dept || Utils.clean(l.department) === Utils.clean(dept)));
+				const bghPending = all.filter(l => l.status === "PENDING_BGH");
+				document.getElementById("count-my-leaves").textContent = myLeaves.length;
+				document.getElementById("count-my-subs").textContent = mySubs.length;
+				document.getElementById("count-ttcm-pending").textContent = ttcmPending.length;
+				document.getElementById("count-bgh-pending").textContent = bghPending.length;
+			}
+
+			function updateBadges() {
+				const u = Store.currentUser;
+				if (!u) { updateLeaveTabCounts(); return; }
 				const myRegs = Store.data.registrations.filter(r => r.teacherCode === u.code);
 				const myIncomplete = myRegs.filter(r => r.level !== "Đã xong").length;
 				if (myIncomplete > 0) {
