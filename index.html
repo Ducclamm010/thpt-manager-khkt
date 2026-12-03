@@ -8,6 +8,8 @@
 		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Times+New+Roman&display=swap" rel="stylesheet">
 		<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 		<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+		<link rel="preconnect" href="https://accounts.google.com" crossorigin>
+		<link rel="preconnect" href="https://script.google.com" crossorigin>
 		<script src="https://accounts.google.com/gsi/client" async defer></script>
 		<style>
 			body {
@@ -62,9 +64,6 @@
 			button:not(:disabled):hover { filter: brightness(1.04); }
 			button:not(:disabled):active { transform: scale(.97); transition-duration: .08s; }
 			button:disabled { cursor: not-allowed; }
-			button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-				outline: 2px solid #818cf8; outline-offset: 2px;
-			}
 			/* Ô nhập liệu: viền và bóng đổi mượt khi focus */
 			input, select, textarea { transition: border-color .2s ease, box-shadow .2s ease; }
 			/* Hàng bảng đổi màu mượt */
@@ -1588,36 +1587,63 @@
 					return json;
 			}
 
+			const DATA_CACHE_KEY = "thpt-data-cache-v1";
+			function readDataCache() {
+				try { return JSON.parse(localStorage.getItem(DATA_CACHE_KEY) || "null"); } catch (e) { return null; }
+			}
+			function writeDataCache(json) {
+				try {
+					localStorage.setItem(DATA_CACHE_KEY, JSON.stringify({
+						version: json.version,
+						code: json.user && json.user.code,
+						user: json.user,
+						data: Store.data
+					}));
+				} catch (e) { /* đầy bộ nhớ: lần sau tải lại đầy đủ */ }
+			}
+			function clearDataCache() {
+				try { localStorage.removeItem(DATA_CACHE_KEY); } catch (e) {}
+			}
+			function applyInitialData(json) {
+				Store.data = {
+					staff: json.staff || [],
+					tasks: json.tasks || [],
+					registrations: json.registrations || [],
+					leaveRequests: json.leaveRequests || [],
+					disciplines: json.disciplines || [],
+					violationTypes: json.violationTypes || [],
+					students: json.students || [],
+					permissions: json.permissions || [],
+					monthPlans: json.monthPlans || [],
+					weekPlans: json.weekPlans || []
+				};
+				Store.currentUser = json.user;
+				Store.version = json.version;
+			}
 			async function loadInitialData() {
-              try {
-                const json = await apiRequest('getInitialData', { v: Store.version });
-
-                if (json.notModified) { updateBadges(); return; }
-
-                Store.data = {
-                  staff: json.staff || [],
-                  tasks: json.tasks || [],
-                  registrations: json.registrations || [],
-                  leaveRequests: json.leaveRequests || [],
-                  disciplines: json.disciplines || [],
-                  violationTypes: json.violationTypes || [],
-                  students: json.students || [],
-                  permissions: json.permissions || [],
-                  monthPlans: json.monthPlans || [],
-                  weekPlans: json.weekPlans || []
-                };
-                Store.currentUser = json.user;
-                Store.version = json.version;
-
-                updateUserBar();
-                updateBadges();
-              } catch (err) {
-                console.error("Lỗi tải dữ liệu:", err);
-                if (err.message.includes("hết hạn") || err.message.includes("đăng nhập")) {
-                  openLoginModal();
-                }
-              }
-            }
+				try {
+					// Gửi version đã cache (v) để server trả {notModified} khi dữ liệu chưa đổi
+					const cache = readDataCache();
+					const sameUser = !!(cache && session.user && cache.code === session.user.code);
+					let json = await apiRequest('getInitialData', { v: sameUser ? cache.version : null });
+					if (json.notModified && sameUser) {
+						Store.data = cache.data;
+						Store.currentUser = cache.user;
+						Store.version = json.version;
+					} else {
+						if (json.notModified) json = await apiRequest('getInitialData', { v: null });
+						applyInitialData(json);
+						writeDataCache(json);
+					}
+					updateUserBar();
+					updateBadges();
+				} catch (err) {
+					console.error("Lỗi tải dữ liệu:", err);
+					if (err.message.includes("hết hạn") || err.message.includes("đăng nhập")) {
+						openLoginModal();
+					}
+				}
+			}
 
 			function updateUserBar() {
 				const u = Store.currentUser;
@@ -1780,7 +1806,7 @@
 				else if (lvl === "Chờ nghiệm thu") levelBadge = '<span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">⏳ ' + lvl + '</span>';
 				else levelBadge = '<span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">⚙️ ' + (lvl || "Đang thực hiện") + '</span>';
 				const evidenceCell = r.evidence && r.evidence.startsWith("FILE:")
-					? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium px-2.5 py-1.5 rounded border border-slate-200 transition">📎 Xem</button>'
+					? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">📥 Tải xuống</button>'
 					: '<span class="text-slate-400 text-xs">—</span>';
 				const scoreCell = r.finalScore != null
 					? '<span class="font-bold text-emerald-600 whitespace-nowrap">' + r.finalScore + ' / ' + (r.baseScore || t.score || 0) + '</span>'
@@ -1905,7 +1931,7 @@
 					const t = taskMap[r.taskId] || {};
 					const hasEvidence = r.evidence && r.evidence.startsWith("FILE:");
 					const evidenceCell = hasEvidence
-						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap" transition">📥 Tải xuống</button>'
+						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">📥 Tải xuống</button>'
 						: '<span class="text-slate-400 text-xs">—</span>';
 					const canGrade = r.level === "Chờ nghiệm thu";
 					const lvlCls = r.level === "Đã xong" ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -2534,6 +2560,7 @@
 			function renderLeaveSection() {
 				const u = Store.currentUser;
 				if (!u) return;
+				updateLeaveTabCounts();
 				const isBgh = Utils.isBGH();
 				const isTtcm = (u.permissions || []).includes("leave.assign") || u.isTTCM;
 				document.getElementById("leave-tab-btn-ttcm").classList.toggle("hidden", !isTtcm && !isBgh);
@@ -2828,24 +2855,33 @@
 				document.getElementById("login-modal").classList.add("hidden");
 			}
 
-			function initGoogleSignIn() {
+			let gsiInitialized = false;
+			function initGoogleSignIn(tries = 0) {
+				const box = document.getElementById("google-signin-btn");
 				if (!window.google || !google.accounts) {
-					setTimeout(initGoogleSignIn, 500);
+					if (tries > 75) {
+						if (box) box.innerHTML = '<span class="text-xs text-rose-600">Không tải được nút đăng nhập Google. Vui lòng kiểm tra mạng và tải lại trang.</span>';
+						return;
+					}
+					if (box && !box.hasChildNodes()) box.innerHTML = '<span class="text-xs text-slate-400">Đang tải nút đăng nhập...</span>';
+					setTimeout(() => initGoogleSignIn(tries + 1), 200);
 					return;
 				}
-				google.accounts.id.initialize({
-					client_id: CONFIG.CLIENT_ID,
-					callback: handleCredentialResponse,
-					use_fedcm_for_prompt: true
+				if (!gsiInitialized) {
+					google.accounts.id.initialize({
+						client_id: CONFIG.CLIENT_ID,
+						callback: handleCredentialResponse,
+						use_fedcm_for_prompt: true
+					});
+					gsiInitialized = true;
+				}
+				box.innerHTML = "";
+				google.accounts.id.renderButton(box, {
+					theme: "outline",
+					size: "large",
+					text: "signin_with",
+					locale: "vi"
 				});
-				google.accounts.id.renderButton(
-					document.getElementById("google-signin-btn"), {
-						theme: "outline",
-						size: "large",
-						text: "signin_with",
-						locale: "vi"
-					}
-				);
 			}
 			async function handleCredentialResponse(response) {
 				try {
@@ -2863,6 +2899,7 @@
 			async function logout() {
 				if (!confirm("Bạn chắc chắn muốn đăng xuất?")) return;
 				await session.logout();
+				clearDataCache();
 				Store.currentUser = null;
 				Store.data = {
 					staff: [],
@@ -3550,6 +3587,7 @@
 			}
 			async function bootstrap() {
 				setupDateBadge();
+				initGoogleSignIn();
 				if (session.loadFromStorage()) {
 					try {
 						Store.currentUser = session.user;
