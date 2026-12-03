@@ -1709,6 +1709,36 @@
 				document.getElementById("count-my-subs").textContent = mySubs.length;
 				document.getElementById("count-ttcm-pending").textContent = ttcmPending.length;
 				document.getElementById("count-bgh-pending").textContent = bghPending.length;
+				updateApprovalAlert();
+			}
+
+			function updateApprovalAlert() {
+				const u = Store.currentUser;
+				const box = document.getElementById("leave-approval-alert-box");
+				if (!u || !box) return;
+				const all = Store.data.leaveRequests || [];
+				const isBghUser = Utils.isBGH();
+				const isTtcmUser = (u.permissions || []).includes("leave.assign") || u.isTTCM;
+				const deptKey = Utils.clean(u.department || "");
+				let count = 0;
+				let targetTab = "ttcm";
+				let desc = "";
+				if (isBghUser) {
+					count = all.filter(l => l.status === "PENDING_BGH" || l.status === "PENDING_TTCM").length;
+					targetTab = all.some(l => l.status === "PENDING_BGH") ? "bgh" : "ttcm";
+					desc = "Đơn xin nghỉ đang chờ xếp lịch hoặc BGH phê duyệt.";
+				} else if (isTtcmUser) {
+					count = all.filter(l => l.status === "PENDING_TTCM" && (!deptKey || Utils.clean(l.department) === deptKey)).length;
+					desc = "Đơn xin nghỉ của giáo viên trong tổ đang chờ phân công dạy thay.";
+				}
+				if (count === 0) {
+					box.classList.add("hidden");
+					return;
+				}
+				document.getElementById("leave-approval-alert-title").textContent = "🔔 Có " + count + " đơn cần phê duyệt";
+				document.getElementById("leave-approval-alert-desc").textContent = desc;
+				document.getElementById("leave-approval-alert-btn").onclick = () => switchLeaveTab(targetTab);
+				box.classList.remove("hidden");
 			}
 
 			function updateBadges() {
@@ -2702,13 +2732,6 @@
 			function renderBghLeaves() {
 				const pending = Store.data.leaveRequests.filter(l => l.status === "PENDING_BGH");
 				document.getElementById("count-bgh-pending").textContent = pending.length;
-				const alertBox = document.getElementById("leave-approval-alert-box");
-				if (pending.length > 0) {
-					alertBox.classList.remove("hidden");
-					document.getElementById("leave-approval-alert-title").textContent = "Có " + pending.length + " đơn cần phê duyệt";
-				} else {
-					alertBox.classList.add("hidden");
-				}
 				const totalPages = Math.max(1, Math.ceil(pending.length / Store.bghLeavePageSize));
 				if (Store.bghLeavePage > totalPages) Store.bghLeavePage = totalPages;
 				const start = (Store.bghLeavePage - 1) * Store.bghLeavePageSize;
