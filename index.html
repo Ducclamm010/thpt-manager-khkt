@@ -1313,7 +1313,7 @@
 				}
 				loadFromStorage() {
                   try {
-                    const raw = localStorage.getItem(this.storageKey);
+                    const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
                     if (!raw) return false;
 
                     const s = JSON.parse(raw);
