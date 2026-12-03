@@ -2,13 +2,13 @@ const fs = require('fs');
 const path = require('path');
 
 const MAPPING = {
-  '1':  process.env.TITLE           || 'Cổng Thông Tin & Quản Lý Toàn Diện - THPT Trần Phú',
+  '1':  process.env.TITLE           || 'Cổng Thông Tin & Quản Lý Toàn Diện - THPT X',
   '2':  process.env.APP_TITLE       || 'CỔNG THÔNG TIN & ĐIỀU HÀNH',
-  '3':  process.env.SCHOOL_FULL_NAME|| 'Trường THPT Trần Phú - Tỉnh Lào Cai',
+  '3':  process.env.SCHOOL_FULL_NAME|| 'Trường THPT X - Tỉnh Y',
   '4':  process.env.BANNER_TAGLINE  || 'Cổng Giáo Dục Số & Điều Hành Tác Nghiệp',
-  '5':  process.env.SCHOOL_NAME     || 'TRƯỜNG THPT TRẦN PHÚ',
+  '5':  process.env.SCHOOL_NAME     || 'TRƯỜNG THPT X',
   '6':  process.env.SCHOOL_DESC     || 'Hệ thống số hóa toàn diện: Quản lý nhiệm vụ; đăng ký nghỉ và theo dõi lịch dạy thay, dạy bù; nề nếp học sinh; kế hoạch hoạt động giáo dục nhà trường.',
-  '7':  process.env.SCHOOL_LOCATION || '📍 Tỉnh Lào Cai',
+  '7':  process.env.SCHOOL_LOCATION || '📍 Tỉnh Y',
   '8':  process.env.SCHOOL_YEAR     || '🎓 Năm học hiện hành',
   '9':  process.env.API_URL          || 'https://script.google.com/macros/s/AKfycbyiQw91Mf5I2AjMcbfmcRJ1vYzTuUj7K-hNDLq0rYwfdylBvLzIaaYaRoOzZEqfOhNw/exec',
   '10': (process.env.CLIENT_ID       || '823837199328-abdc9isi91meo9oudg3d4emfoqcaea8k.apps.googleusercontent.com').replace(/\s+/g, '')
