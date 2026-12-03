@@ -1,12 +1,17 @@
 function setupAll() {
-  PropertiesService.getScriptProperties().setProperties({
-    SPREADSHEET_ID: '1qJyIXs80N_ds-lqsKoWYLgY63l86vnPZp7UX1-6Hg54',
-    CLIENT_ID: '575102440654-fvv1hcq0p7buoh4ov3rgjk4p56o2d3bk.apps.googleusercontent.com',
-  });
+  const props = PropertiesService.getScriptProperties();
+  // SPREADSHEET_ID: chỉ điền nếu chưa có. CLIENT_ID KHÔNG được hardcode: phải khớp với biến môi trường CLIENT_ID lúc build frontend.
+  if (!props.getProperty('SPREADSHEET_ID')) {
+    props.setProperty('SPREADSHEET_ID', '1qJyIXs80N_ds-lqsKoWYLgY63l86vnPZp7UX1-6Hg54');
+  }
+  if (!props.getProperty('CLIENT_ID')) {
+    throw new Error('Chưa cấu hình CLIENT_ID. Vào Project Settings > Script Properties để thêm CLIENT_ID (cùng giá trị dùng khi build frontend).');
+  }
   ensureSheet_(SHEETS.META, ['Key', 'Value']);
   ensureSheet_(SHEETS.AUDIT, AUDIT_HEADERS_);
+  ensureSessionSheet_();
   installTriggers();
-  Logger.log('✅ Setup xong. SPREADSHEET_ID và CLIENT_ID đã được ghi vào Script Properties.');
+  Logger.log('✅ Setup xong. CLIENT_ID = ' + props.getProperty('CLIENT_ID'));
 }
 
 function ensureSheet_(name, headers) {
@@ -19,10 +24,9 @@ function ensureSheet_(name, headers) {
 }
 
 function installTriggers() {
+  const managed = ['backupDaily_', 'scheduledMaintenanceWindow', 'cleanupExpiredSessions_'];
   ScriptApp.getProjectTriggers().forEach(t => {
-    if (['backupDaily_', 'scheduledMaintenanceWindow'].includes(t.getHandlerFunction())) {
-      ScriptApp.deleteTrigger(t);
-    }
+    if (managed.includes(t.getHandlerFunction())) ScriptApp.deleteTrigger(t);
   });
 
   ScriptApp.newTrigger('backupDaily_')
@@ -30,6 +34,9 @@ function installTriggers() {
 
   ScriptApp.newTrigger('scheduledMaintenanceWindow')
     .timeBased().atHour(0).nearMinute(0).everyDays(1).create();
+
+  ScriptApp.newTrigger('cleanupExpiredSessions_')
+    .timeBased().atHour(2).nearMinute(0).everyDays(1).create();
 
   Logger.log('✅ Triggers đã được cài.');
 }

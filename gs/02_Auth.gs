@@ -1,9 +1,50 @@
+// Dựng identity + quyền từ một dòng sheet Nhân sự. Đây là nguồn duy nhất cho quyền
+// (dùng cho đăng nhập createSession và làm mới refreshSession).
+// Cột Nhân sự: [0]Mã GV, [1]Họ tên, [2]Email, [3]Môn, [4]Tổ, [5]Chức vụ, [6]Lớp chủ nhiệm
+function buildIdentityFromStaff_(staff, email, fallbackName) {
+  const code = text_(staff[0]);
+  const sourceRole = text_(staff[5]) || 'GV';
+  const role = sourceRole.toUpperCase();
+  const isBgh = /BGH|HIỆU TRƯỞNG|PHT|PHÓ HIỆU TRƯỞNG/.test(role);
+  const isTtcm = !isBgh && (/TTCM|TỔ TRƯỞNG/.test(role) || role === 'TT');
+  const isNv = !isBgh && !isTtcm && /^NV$|NHÂN VIÊN/.test(role);
+  const homeroom = text_(staff[6]);
+
+  // Mọi người: xem kế hoạch, thiết bị. NV (nhân viên văn phòng) không phải GV nên không đăng ký KPI, không tạo đơn nghỉ.
+  const permissions = [PERMISSIONS.PLAN_READ, PERMISSIONS.EQUIPMENT_READ, PERMISSIONS.EQUIPMENT_WRITE];
+  if (!isNv) {
+    permissions.push(PERMISSIONS.KPI_READ_SELF, PERMISSIONS.KPI_REGISTER,
+      PERMISSIONS.LEAVE_READ, PERMISSIONS.LEAVE_CREATE);
+  }
+  if (homeroom) permissions.push(PERMISSIONS.STUDENT_READ_CLASS, PERMISSIONS.STUDENT_WRITE_CLASS);
+  if (isTtcm) permissions.push(PERMISSIONS.LEAVE_READ_DEPT, PERMISSIONS.LEAVE_ASSIGN);
+  if (isBgh) permissions.push(
+    PERMISSIONS.KPI_READ_ALL, PERMISSIONS.KPI_MANAGE,
+    PERMISSIONS.LEAVE_READ_ALL, PERMISSIONS.LEAVE_ASSIGN, PERMISSIONS.LEAVE_APPROVE,
+    PERMISSIONS.STUDENT_READ_ALL, PERMISSIONS.STUDENT_WRITE_ALL,
+    PERMISSIONS.PLAN_WRITE
+  );
+
+  return {
+    email: email,
+    code: code,
+    name: text_(staff[1]) || text_(fallbackName),
+    subject: text_(staff[3]),
+    department: text_(staff[4]),
+    role: isBgh ? 'BGH' : sourceRole,
+    position: sourceRole,
+    homeroom: homeroom,
+    isTTCM: isBgh || isTtcm,
+    permissions: [...new Set(permissions)],
+  };
+}
+
 function authenticateRequest_(idToken) {
   if (typeof idToken !== 'string' || idToken.length < 100 || idToken.length > 10000) {
     throw new Error('Vui lòng đăng nhập bằng tài khoản Google của trường.');
   }
   const cache = CacheService.getScriptCache();
-  const cacheKey = 'AUTH_TOKEN_' + idToken.slice(-45);
+  const cacheKey = 'AUTH_' + sha256Hex_(idToken);
   const cached = cache.get(cacheKey);
   if (cached) return JSON.parse(cached);
 
@@ -23,48 +64,19 @@ function authenticateRequest_(idToken) {
   }
 
   const email = text_(claims.email).toLowerCase();
-  const staffSheet = sheet_(SHEETS.STAFF);
-  if (!email || !staffSheet) throw new Error('Thiếu email hoặc sheet Nhân sự.');
+  if (!email) throw new Error('Thiếu email tài khoản Google.');
+  const staff = findStaffByEmail_(email);
+  if (!staff) throw new Error('Tài khoản không có trong sheet Nhân sự.');
 
-  const rows = staffSheet.getDataRange().getValues();
-  const staff = rows.slice(2).find(row => text_(row[2]).toLowerCase() === email);
-  if (!staff || !staff[0]) throw new Error('Tài khoản không có trong sheet Nhân sự.');
-
-  const sourceRole = text_(staff[5]) || 'GV';
-  const normRole   = sourceRole.toUpperCase();
-  const isBgh      = /BGH|HIỆU TRƯỞNG|PHT|PHÓ HIỆU TRƯỞNG/.test(normRole);
-  const isTtcm     = /TTCM|TỔ TRƯỞNG/.test(normRole) || normRole === 'TT';
-  const homeroom   = text_(staff[6]);
-
-  const permissions = [
-    PERMISSIONS.KPI_READ_SELF, PERMISSIONS.KPI_REGISTER,
-    PERMISSIONS.LEAVE_READ, PERMISSIONS.LEAVE_CREATE,
-    PERMISSIONS.EQUIPMENT_READ, PERMISSIONS.EQUIPMENT_WRITE,
-    PERMISSIONS.PLAN_READ, PERMISSIONS.STUDENT_READ_CLASS,
-  ];
-  if (isBgh) permissions.push(
-    PERMISSIONS.KPI_READ_ALL, PERMISSIONS.KPI_MANAGE,
-    PERMISSIONS.LEAVE_READ_ALL, PERMISSIONS.LEAVE_ASSIGN, PERMISSIONS.LEAVE_APPROVE,
-    PERMISSIONS.STUDENT_READ_ALL, PERMISSIONS.STUDENT_WRITE_ALL,
-    PERMISSIONS.PLAN_WRITE
-  );
-  if (isTtcm) permissions.push(PERMISSIONS.LEAVE_READ_DEPT, PERMISSIONS.LEAVE_ASSIGN);
-  if (homeroom) permissions.push(PERMISSIONS.STUDENT_READ_CLASS, PERMISSIONS.STUDENT_WRITE_CLASS);
-
-  const identity = {
-    email: email,
-    code: text_(staff[0]),
-    name: text_(staff[1]) || text_(claims.name),
-    subject: text_(staff[3]),
-    department: text_(staff[4]),
-    role: isBgh ? 'BGH' : sourceRole,
-    position: sourceRole,
-    homeroom: homeroom,
-    isTTCM: isBgh || isTtcm,
-    permissions: permissions,
-  };
+  const identity = buildIdentityFromStaff_(staff, email, claims.name);
   cache.put(cacheKey, JSON.stringify(identity), CONFIG.AUTH_CACHE_TTL);
   return identity;
+}
+
+function findStaffByEmail_(email) {
+  const target = text_(email).toLowerCase();
+  return sheetRows_(SHEETS.STAFF).slice(2)
+    .find(row => text_(row[0]) && text_(row[2]).toLowerCase() === target) || null;
 }
 
 function authorizeAction_(identity, action) {

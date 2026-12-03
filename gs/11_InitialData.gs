@@ -4,7 +4,7 @@ function getInitialData(identity) {
   const tasks = [];
   if (sheetKho) {
     const rawKho = sheetKho.getDataRange().getValues();
-    for (let i = 0; i < rawKho.length; i++) {
+    for (let i = 1; i < rawKho.length; i++) {   // dòng 0 là tiêu đề
       const id = text_(rawKho[i][0]);
       if (id && !id.toUpperCase().includes('MÃ VIỆC') && !id.toUpperCase().includes('BẢNG')) {
         tasks.push({
@@ -48,22 +48,25 @@ function getInitialData(identity) {
   const staff = [];
   if (sheetNS) {
     const rawNS = sheetNS.getDataRange().getValues();
+    const isBgh = identity.permissions.includes(PERMISSIONS.KPI_READ_ALL);
     for (let i = 2; i < rawNS.length; i++) {
       if (rawNS[i][0]) {
         const pos = String(rawNS[i][5] || '').trim();
         const posU = pos.toUpperCase();
         const isBghStaff = /BGH|HIỆU TRƯỞNG|PHT|PHÓ HIỆU TRƯỞNG/.test(posU);
+        // Email và lớp chủ nhiệm của người khác chỉ BGH được thấy.
+        const code = String(rawNS[i][0]).trim();
         staff.push({
-          code: String(rawNS[i][0]).trim(),
+          code: code,
           name: String(rawNS[i][1] || '').trim(),
-          email: String(rawNS[i][2] || '').trim().toLowerCase(),
+          email: isBgh ? String(rawNS[i][2] || '').trim().toLowerCase() : '',
           subject: String(rawNS[i][3] || '').trim(),
           group: String(rawNS[i][4] || '').trim(),
           department: String(rawNS[i][4] || '').trim(),
           role: isBghStaff ? 'BGH' : (pos || 'GV'),
           position: pos,
           isTTCM: /TTCM|TỔ TRƯỞNG/.test(posU),
-          homeroom: String(rawNS[i][6] || '').trim()
+          homeroom: (isBgh || code === identity.code) ? String(rawNS[i][6] || '').trim() : ''
         });
       }
     }

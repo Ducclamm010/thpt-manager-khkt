@@ -47,8 +47,8 @@
 			html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 			.animate-fade-in { animation: fade-in .2s ease-out; }
 			/* Modal: nền mờ hiện dần, khung trượt nhẹ lên */
-			[class*="fixed inset-0"] { animation: backdrop-in .2s ease-out; }
-			[class*="fixed inset-0"] > div { animation: fade-in .25s ease-out; }
+			.fixed.inset-0 { animation: backdrop-in .2s ease-out; }
+			.fixed.inset-0 > div { animation: fade-in .25s ease-out; }
 			/* Chuyển phân hệ / tab: nội dung hiện nhẹ mỗi lần được hiển thị lại */
 			section:not(.hidden),
 			[id^="leave-tab-"]:not(.hidden),
@@ -101,7 +101,7 @@
 			}
 
 			.hidden {
-				display: none !important
+				display: none
 			}
 		</style>
 	</head>
@@ -659,6 +659,7 @@
 							</div>
 						</div>
 
+						<p id="vphsExcludedNote" class="hidden text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"></p>
 						<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
 							<div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
 								<div>
@@ -905,7 +906,7 @@
 				</div>
 			</section>
 
-			<section id="actionplan-section" class="hidden flex-col space-y-4">
+			<section id="actionplan-section" class="hidden space-y-4">
 				<div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 					<div class="flex items-center gap-3">
 						<div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-xl font-bold">📅</div>
@@ -1313,95 +1314,110 @@
 					this.refreshTimer = null;
 					this.refreshPromise = null;
 					this.accessExpiresAt = 0;
+					this.refreshExpiresAt = 0;
 				}
 				loadFromStorage() {
-                  try {
-                    const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
-                    if (!raw) return false;
-
-                    const s = JSON.parse(raw);
-                    if (!s.accessToken || !s.refreshToken) return false;
-
-                    this.accessToken = s.accessToken;
-                    this.refreshToken = s.refreshToken;
-                    this.user = s.user;
-                    this.accessExpiresAt = s.accessExpiresAt || 0;
-
-                    return true;
-                  } catch (e) {
-                    console.error("Lỗi đọc session từ bộ nhớ:", e);
-                    return false;
-                  }
-                }
-				saveToStorage(expiresInSec) {
-					this.accessExpiresAt = Date.now() + expiresInSec * 1000;
+					try {
+						const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
+						if (!raw) return false;
+						const s = JSON.parse(raw);
+						if (!s.accessToken || !s.refreshToken) return false;
+						if (s.refreshExpiresAt && Date.now() >= s.refreshExpiresAt) {
+							localStorage.removeItem(CONFIG.STORAGE_KEY);
+							return false;
+						}
+						this.accessToken = s.accessToken;
+						this.refreshToken = s.refreshToken;
+						this.user = s.user;
+						this.accessExpiresAt = s.accessExpiresAt || 0;
+						this.refreshExpiresAt = s.refreshExpiresAt || 0;
+						return true;
+					} catch (e) {
+						console.error("Lỗi đọc session từ bộ nhớ:", e);
+						return false;
+					}
+				}
+				saveToStorage(accessExpiresInSec, refreshExpiresInSec) {
+					this.accessExpiresAt = Date.now() + (accessExpiresInSec || 900) * 1000;
+					this.refreshExpiresAt = Date.now() + (refreshExpiresInSec || 7 * 86400) * 1000;
 					localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify({
 						accessToken: this.accessToken,
 						refreshToken: this.refreshToken,
 						user: this.user,
-						accessExpiresAt: this.accessExpiresAt
+						accessExpiresAt: this.accessExpiresAt,
+						refreshExpiresAt: this.refreshExpiresAt
 					}));
 				}
+				// Làm mới access token trước khi hết hạn 60 giây (tối thiểu 5 giây)
 				scheduleRefresh() {
 					if (this.refreshTimer) clearTimeout(this.refreshTimer);
+					if (!this.refreshToken) return;
 					const delay = Math.max(5000, this.accessExpiresAt - Date.now() - 60000);
-					this.refreshTimer = setTimeout(() => {
-						this.refresh().catch(() => {
+					this.refreshTimer = setTimeout(() => this.refreshQuietly(), delay);
+				}
+				needsRefresh() {
+					return !this.accessToken || Date.now() > this.accessExpiresAt - 30000;
+				}
+				isInvalid(err) {
+					return !!(err && err.code === "SESSION_INVALID");
+				}
+				// Làm mới ngầm: chỉ đăng xuất khi server nói phiên không còn hợp lệ.
+				// Lỗi mạng hoặc hệ thống bận thì giữ phiên và thử lại sau 30 giây.
+				async refreshQuietly() {
+					try {
+						await this.refresh();
+					} catch (err) {
+						if (this.isInvalid(err)) {
 							this.clear();
 							openLoginModal();
-						});
-					}, delay);
+						} else {
+							if (this.refreshTimer) clearTimeout(this.refreshTimer);
+							this.refreshTimer = setTimeout(() => this.refreshQuietly(), 30000);
+						}
+					}
 				}
 				async create(googleIdToken) {
 					const res = await fetch(this.apiUrl, {
 						method: "POST",
-						headers: {
-							"Content-Type": "text/plain;charset=utf-8"
-						},
-						body: JSON.stringify({
-							action: "createSession",
-							idToken: googleIdToken
-						})
+						headers: { "Content-Type": "text/plain;charset=utf-8" },
+						body: JSON.stringify({ action: "createSession", idToken: googleIdToken })
 					});
 					const json = await res.json();
 					if (!json.success) throw new Error(json.error || "Không tạo được session.");
 					this.accessToken = json.accessToken;
 					this.refreshToken = json.refreshToken;
 					this.user = json.user;
-					this.saveToStorage(json.accessExpiresIn || 900);
+					this.saveToStorage(json.accessExpiresIn, json.refreshExpiresIn);
 					this.scheduleRefresh();
 					return json;
 				}
-				async refresh() {
+				refresh() {
 					if (this.refreshPromise) return this.refreshPromise;
-					if (!this.refreshToken) throw new Error("Không có refresh token.");
+					if (!this.refreshToken) {
+						const e = new Error("Không có refresh token.");
+						e.code = "SESSION_INVALID";
+						return Promise.reject(e);
+					}
 					this.refreshPromise = (async () => {
-						try {
-							const res = await fetch(this.apiUrl, {
-								method: "POST",
-								headers: {
-									"Content-Type": "text/plain;charset=utf-8"
-								},
-								body: JSON.stringify({
-									action: "refreshSession",
-									refreshToken: this.refreshToken
-								})
-							});
-							const json = await res.json();
-							if (!json.success) {
-								this.clear();
-								throw new Error(json.error || "Refresh thất bại.");
-							}
-							this.accessToken = json.accessToken;
-							this.refreshToken = json.refreshToken;
-							this.user = json.user;
-							this.saveToStorage(json.accessExpiresIn || 900);
-							this.scheduleRefresh();
-							return json;
-						} finally {
-							this.refreshPromise = null;
+						const res = await fetch(this.apiUrl, {
+							method: "POST",
+							headers: { "Content-Type": "text/plain;charset=utf-8" },
+							body: JSON.stringify({ action: "refreshSession", refreshToken: this.refreshToken })
+						});
+						const json = await res.json();
+						if (!json.success) {
+							const err = new Error(json.error || "Làm mới phiên thất bại.");
+							err.code = json.code || "REFRESH_FAILED";
+							if (err.code === "SESSION_INVALID") this.clear();
+							throw err;
 						}
-					})();
+						this.accessToken = json.accessToken;
+						this.refreshToken = json.refreshToken;
+						this.user = json.user;
+						this.saveToStorage(json.accessExpiresIn, json.refreshExpiresIn);
+						this.scheduleRefresh();
+						return json;
+					})().finally(() => { this.refreshPromise = null; });
 					return this.refreshPromise;
 				}
 				async logout() {
@@ -1410,13 +1426,8 @@
 						try {
 							await fetch(this.apiUrl, {
 								method: "POST",
-								headers: {
-									"Content-Type": "text/plain;charset=utf-8"
-								},
-								body: JSON.stringify({
-									action: "revokeSession",
-									refreshToken: this.refreshToken
-								})
+								headers: { "Content-Type": "text/plain;charset=utf-8" },
+								body: JSON.stringify({ action: "revokeSession", refreshToken: this.refreshToken })
 							});
 						} catch (e) {}
 					}
@@ -1428,6 +1439,7 @@
 					this.refreshToken = null;
 					this.user = null;
 					this.accessExpiresAt = 0;
+					this.refreshExpiresAt = 0;
 					localStorage.removeItem(CONFIG.STORAGE_KEY);
 				}
 			}
@@ -1507,20 +1519,32 @@
 				hasPerm: p => Store.currentUser && (Store.currentUser.permissions || []).includes(p),
 				uuid: () => (crypto.randomUUID ? crypto.randomUUID() : "id-" + Date.now() + "-" + Math.random().toString(36).slice(2))
 			};
+			// Escape dữ liệu người dùng nhập trước khi đưa vào HTML
+			const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+			// Chỉ cho phép liên kết http(s); mọi giá trị khác (vd javascript:) bị thay bằng #
+			const safeHref = v => /^https?:\/\//i.test(String(v || "")) ? esc(v) : "#";
+			// Giáo viên dạy thay: so khớp theo MÃ (có mã thì chỉ dùng mã; không có mã mới dùng tên)
+			const isMySub = (p, u) => {
+				if (!u) return false;
+				if (p.subTeacherCode) return String(p.subTeacherCode).toUpperCase() === String(u.code || "").toUpperCase();
+				return !!p.subTeacher && Utils.clean(p.subTeacher) === Utils.clean(u.name);
+			};
+
 			async function apiRequest(action, payload = {}, retry = 0) {
-				if (!session.accessToken) {
-					if (session.refreshToken) {
-						try {
-							await session.refresh();
-						} catch (err) {
-						session.clear();
-						if (typeof openLoginModal === 'function') openLoginModal();
+				if (!session.accessToken || session.needsRefresh()) {
+					if (!session.refreshToken) {
+						openLoginModal();
+						throw new Error("Chưa đăng nhập.");
+					}
+					try {
+						await session.refresh();
+					} catch (err) {
+						if (session.isInvalid(err)) {
+							openLoginModal();
 							throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
 						}
-					} else {
-						if (typeof openLoginModal === 'function') openLoginModal();
-							throw new Error("Chưa đăng nhập.");
-						}
+						if (!session.accessToken) throw new Error("Không thể làm mới phiên, vui lòng thử lại.");
+					}
 				}
 
 				const requestId = Utils.uuid();
@@ -1555,12 +1579,14 @@
 				if (json.code === "TOKEN_EXPIRED" && retry < 1) {
 					try {
 						await session.refresh();
-							return apiRequest(action, payload, retry + 1);
 					} catch (err) {
-						session.clear();
-						if (typeof openLoginModal === 'function') openLoginModal();
+						if (session.isInvalid(err)) {
+							openLoginModal();
 							throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+						}
+						throw new Error("Không thể làm mới phiên, vui lòng thử lại.");
 					}
+					return apiRequest(action, payload, retry + 1);
 				}
 
 				if (json.code === "UNAUTHORIZED") {
@@ -1591,7 +1617,7 @@
 					return json;
 			}
 
-			const DATA_CACHE_KEY = "thpt-data-cache-v1";
+			const DATA_CACHE_KEY = "thpt-data-cache-v2"; // đổi khóa để bỏ cache cũ (có email/lớp CN lộ trước đây)
 			function readDataCache() {
 				try { return JSON.parse(localStorage.getItem(DATA_CACHE_KEY) || "null"); } catch (e) { return null; }
 			}
@@ -1701,7 +1727,7 @@
 				if (!u) return;
 				const all = Store.data.leaveRequests || [];
 				const myLeaves = all.filter(l => l.teacherCode === u.code);
-				const mySubs = all.filter(l => l.periods && l.periods.some(p => Utils.clean(p.subTeacher) === Utils.clean(u.name)));
+				const mySubs = all.filter(l => l.periods && l.periods.some(p => isMySub(p, u)));
 				const dept = u.department || "";
 				const ttcmPending = all.filter(l => l.status === "PENDING_TTCM" && (!dept || Utils.clean(l.department) === Utils.clean(dept)));
 				const bghPending = all.filter(l => l.status === "PENDING_BGH");
@@ -1761,7 +1787,7 @@
 					} else bghBadge.classList.add("hidden");
 				}
 				const mySubs = Store.data.leaveRequests.filter(l =>
-					l.periods && l.periods.some(p => Utils.clean(p.subTeacher) === Utils.clean(u.name))
+					l.periods && l.periods.some(p => isMySub(p, u))
 				);
 				const isBghUser = Utils.isBGH();
 				const isTtcmUser = (u.permissions || []).includes("leave.assign") || u.isTTCM;
@@ -1841,17 +1867,17 @@
 				else levelBadge = '<span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">⚙️ ' + (lvl || "Đang thực hiện") + '</span>';
 				const evidenceCell = r.evidence && r.evidence.startsWith("FILE:")
 					? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="inline-flex items-center gap-1 text-xs text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg font-semibold transition max-w-[150px] truncate">⬇ Tải tệp</button>'
-					: (r.evidence ? '<a href="' + r.evidence + '" target="_blank" class="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 underline font-semibold">🔗 Mở link</a>' : '<span class="text-xs text-slate-400 italic">Chưa có</span>');
+					: (r.evidence ? '<a href="' + safeHref(r.evidence) + '" target="_blank" class="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 underline font-semibold">🔗 Mở link</a>' : '<span class="text-xs text-slate-400 italic">Chưa có</span>');
 				const scoreCell = r.finalScore != null
 					? '<span class="font-bold text-emerald-600 whitespace-nowrap">' + r.finalScore + ' / ' + (r.baseScore || t.score || 0) + '</span>'
 					: '<span class="inline-block text-[11px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 whitespace-nowrap">Chờ BGH chấm</span>';
 				let actionCell;
 				if (lvl === "Đã xong") actionCell = '<span class="text-xs text-emerald-600 font-semibold">✓ Hoàn tất</span>';
-				else if (lvl === "Chờ nghiệm thu") actionCell = '<button onclick="openEvidenceModal(\'' + r.taskId + '\',\'' + (r.teacherName || "") + '\')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium px-2.5 py-1.5 rounded border border-slate-200 transition">Đổi tệp đính kèm</button>';
-				else actionCell = '<button onclick="openEvidenceModal(\'' + r.taskId + '\',\'' + (r.teacherName || "") + '\')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg shadow-sm transition">Báo cáo hoàn thành</button>';
+				else if (lvl === "Chờ nghiệm thu") actionCell = '<button onclick="openEvidenceModal(\'' + r.taskId + '\')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium px-2.5 py-1.5 rounded border border-slate-200 transition">Đổi tệp đính kèm</button>';
+				else actionCell = '<button onclick="openEvidenceModal(\'' + r.taskId + '\')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg shadow-sm transition">Báo cáo hoàn thành</button>';
 				return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
-					'<td class="py-3 px-4 font-semibold text-indigo-600">' + (t.id || r.taskId) + '</td>' +
-					'<td class="py-3 px-4 font-medium text-slate-800">' + (t.title || "") + '<br><span class="text-[11px] text-slate-400">Hạn: ' + (t.deadline || "--") + '</span></td>' +
+					'<td class="py-3 px-4 font-semibold text-indigo-600">' + (esc(t.id) || esc(r.taskId)) + '</td>' +
+					'<td class="py-3 px-4 font-medium text-slate-800">' + (esc(t.title) || "") + '<br><span class="text-[11px] text-slate-400">Hạn: ' + (esc(t.deadline) || "--") + '</span></td>' +
 					'<td class="py-3 px-4 text-center font-semibold text-slate-700">' + (r.baseScore || t.score || 0) + '</td>' +
 					'<td class="py-3 px-4 text-center">' + levelBadge + '</td>' +
 					'<td class="py-3 px-4 text-center">' + evidenceCell + '</td>' +
@@ -1898,13 +1924,13 @@
 					else if (isFull) action = '<span class="inline-flex items-center justify-center min-w-[110px] px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-400 border border-slate-200 whitespace-nowrap">Đã đủ chỉ tiêu</span>';
 					else action = '<button onclick="registerTask(\'' + t.id + '\')" class="inline-flex items-center justify-center min-w-[110px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition whitespace-nowrap">Đăng ký ngay</button>';
 					return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
-						'<td class="py-3 px-4 font-bold text-slate-800">' + t.id + '</td>' +
-						'<td class="py-3 px-4"><div class="font-semibold text-slate-900">' + t.title + '</div><div class="text-xs text-slate-500 mt-0.5">' + (t.desc || "") + '</div>' +
-							(t.creatorName ? '<div class="text-[11px] text-indigo-600 font-medium mt-1">👤 Người giao: ' + t.creatorName + '</div>' : '') + '</td>' +
+						'<td class="py-3 px-4 font-bold text-slate-800">' + esc(t.id) + '</td>' +
+						'<td class="py-3 px-4"><div class="font-semibold text-slate-900">' + esc(t.title) + '</div><div class="text-xs text-slate-500 mt-0.5">' + (esc(t.desc) || "") + '</div>' +
+							(t.creatorName ? '<div class="text-[11px] text-indigo-600 font-medium mt-1">👤 Người giao: ' + esc(t.creatorName) + '</div>' : '') + '</td>' +
 						'<td class="py-3 px-4 text-center font-bold text-indigo-600">' + (t.score || 0) + '</td>' +
-						'<td class="py-3 px-4 text-center text-slate-600 text-xs">' + (t.deadline || "—") + '</td>' +
+						'<td class="py-3 px-4 text-center text-slate-600 text-xs">' + (esc(t.deadline) || "—") + '</td>' +
 						'<td class="py-3 px-4 text-center text-xs text-slate-500">' + (t.quota || 0) + ' người</td>' +
-						'<td class="py-3 px-4 text-center"><span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ' + statusCls + '">' + (t.status || "") + '</span></td>' +
+						'<td class="py-3 px-4 text-center"><span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ' + statusCls + '">' + (esc(t.status) || "") + '</span></td>' +
 						'<td class="py-3 px-4 text-center">' + action + '</td>' +
 						'</tr>';
 				}).join("");
@@ -1966,7 +1992,7 @@
 					const hasEvidence = r.evidence && r.evidence.startsWith("FILE:");
 					const evidenceCell = hasEvidence
 						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="inline-flex items-center gap-1 text-xs text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg font-semibold transition max-w-[150px] truncate">⬇ Tải tệp</button>'
-						: (r.evidence ? '<a href="' + r.evidence + '" target="_blank" class="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 underline font-semibold">🔗 Mở link</a>' : '<span class="text-xs text-slate-400 italic">Chưa có</span>');
+						: (r.evidence ? '<a href="' + safeHref(r.evidence) + '" target="_blank" class="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 underline font-semibold">🔗 Mở link</a>' : '<span class="text-xs text-slate-400 italic">Chưa có</span>');
 					const canGrade = r.level === "Chờ nghiệm thu";
 					const lvlCls = r.level === "Đã xong" ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
 						: r.level === "Chờ nghiệm thu" ? 'bg-amber-50 text-amber-800 border-amber-300'
@@ -1982,16 +2008,16 @@
 						? '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-300 whitespace-nowrap">🚨 Quá hạn</span>'
 						: '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">Chưa đến hạn</span>';
 					const scoreInput = canGrade
-						? '<input type="number" id="grade-' + r.taskId + '-' + r.teacherCode + '" min="0" max="' + (r.baseScore || 0) + '" value="' + (r.baseScore || 0) + '" class="w-14 border border-slate-300 rounded px-1.5 py-1 text-center font-bold text-indigo-600 focus:ring-1 focus:ring-indigo-500 focus:outline-none">'
+						? '<input type="number" id="grade-' + esc(r.taskId) + '-' + esc(r.teacherCode) + '" min="0" max="' + (r.baseScore || 0) + '" value="' + (r.baseScore || 0) + '" class="w-14 border border-slate-300 rounded px-1.5 py-1 text-center font-bold text-indigo-600 focus:ring-1 focus:ring-indigo-500 focus:outline-none">'
 						: (r.finalScore != null ? '<span class="font-bold text-emerald-600">' + r.finalScore + '</span>' : '<span class="text-slate-400 text-xs">—</span>');
 					const actionCell = canGrade
 						? '<button onclick="gradeTask(\'' + r.teacherCode + '\',\'' + r.taskId + '\')" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">Lưu điểm</button>'
 						: '<span class="text-slate-400 text-xs">—</span>';
 					return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
-						'<td class="py-3.5 px-4 break-words"><div class="font-bold text-indigo-600">' + (t.id || r.taskId) + '</div><div class="text-xs font-semibold text-slate-800 mt-0.5">' + (t.title || "") + '</div></td>' +
-						'<td class="py-3.5 px-3"><div class="font-bold text-slate-800">' + (r.teacherName || r.teacherCode) + '</div><div class="text-xs text-slate-400">(' + r.teacherCode + ')</div></td>' +
+						'<td class="py-3.5 px-4 break-words"><div class="font-bold text-indigo-600">' + (esc(t.id) || esc(r.taskId)) + '</div><div class="text-xs font-semibold text-slate-800 mt-0.5">' + (esc(t.title) || "") + '</div></td>' +
+						'<td class="py-3.5 px-3"><div class="font-bold text-slate-800">' + (esc(r.teacherName) || esc(r.teacherCode)) + '</div><div class="text-xs text-slate-400">(' + esc(r.teacherCode) + ')</div></td>' +
 						'<td class="py-3.5 px-2 text-center font-bold text-slate-700">' + (r.baseScore || 0) + '</td>' +
-						'<td class="py-3.5 px-2 text-center text-xs text-slate-600">' + (t.deadline || "—") + '</td>' +
+						'<td class="py-3.5 px-2 text-center text-xs text-slate-600">' + (esc(t.deadline) || "—") + '</td>' +
 						'<td class="py-3.5 px-2 text-center">' + evidenceCell + '</td>' +
 						'<td class="py-3.5 px-2 text-center">' + gradeStatusBadge + '</td>' +
 						'<td class="py-3.5 px-2 text-center">' + scoreInput + '</td>' +
@@ -2029,11 +2055,11 @@
 					const ok = done >= (t.quota || 1);
 					const progCls = ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-300';
 					return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
-						'<td class="py-3.5 px-3 font-extrabold text-indigo-600">' + t.id + '</td>' +
-						'<td class="py-3.5 px-3 font-bold text-slate-900">' + (t.title || "--") + '</td>' +
-						'<td class="py-3.5 px-3 text-xs text-slate-600 leading-relaxed">' + (t.desc || '<span class="italic text-slate-400">Không có chi tiết</span>') + '</td>' +
-						'<td class="py-3.5 px-3 text-xs font-semibold text-slate-700">👤 ' + (t.creatorName || "BGH") + '</td>' +
-						'<td class="py-3.5 px-2 text-center text-xs font-medium text-slate-600">' + (t.deadline || "—") + '</td>' +
+						'<td class="py-3.5 px-3 font-extrabold text-indigo-600">' + esc(t.id) + '</td>' +
+						'<td class="py-3.5 px-3 font-bold text-slate-900">' + (esc(t.title) || "--") + '</td>' +
+						'<td class="py-3.5 px-3 text-xs text-slate-600 leading-relaxed">' + (esc(t.desc) || '<span class="italic text-slate-400">Không có chi tiết</span>') + '</td>' +
+						'<td class="py-3.5 px-3 text-xs font-semibold text-slate-700">👤 ' + (esc(t.creatorName) || "BGH") + '</td>' +
+						'<td class="py-3.5 px-2 text-center text-xs font-medium text-slate-600">' + (esc(t.deadline) || "—") + '</td>' +
 						'<td class="py-3.5 px-2 text-center font-extrabold text-indigo-600">' + (t.score || 0) + '</td>' +
 						'<td class="py-3.5 px-3 text-center whitespace-nowrap"><span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ' + progCls + '">' + (ok ? '✓ ' : '⏳ ') + done + '/' + (t.quota || 1) + ' Hoàn thành</span></td>' +
 						'<td class="py-3.5 px-3 text-center whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
@@ -2081,16 +2107,16 @@
 					const options = Store.data.tasks.filter(t => t.status === "Còn việc").map(t => {
 					const taken = Store.data.registrations.some(r => r.taskId === t.id && r.teacherCode === s.code);
 					const left = Math.max(0, (t.quota || 0) - Store.data.registrations.filter(r => r.taskId === t.id).length);
-					return '<option value="' + t.id + '"' + (taken ? ' disabled' : '') + '>[' + t.id + '] ' + t.title + ' (' + t.score + 'đ - còn: ' + left + ')' + (taken ? ' - [Đã nhận]' : '') + '</option>';
+					return '<option value="' + esc(t.id) + '"' + (taken ? ' disabled' : '') + '>[' + esc(t.id) + '] ' + esc(t.title) + ' (' + t.score + 'đ - còn: ' + left + ')' + (taken ? ' - [Đã nhận]' : '') + '</option>';
 				}).join("") || '<option value="">-- Hết việc còn chỉ tiêu --</option>';
 					return '<tr class="hover:bg-slate-50/80 transition border-b border-slate-100">' +
 						'<td class="py-3.5 px-4 text-center font-bold text-slate-400">' + (idx + 1) + '</td>' +
-						'<td class="py-3.5 px-4 font-bold text-indigo-600">' + s.code + '</td>' +
-						'<td class="py-3.5 px-4 font-bold text-slate-800">' + s.name + '</td>' +
-						'<td class="py-3.5 px-4 text-slate-600 font-medium">' + (s.subject || "") + '</td>' +
+						'<td class="py-3.5 px-4 font-bold text-indigo-600">' + esc(s.code) + '</td>' +
+						'<td class="py-3.5 px-4 font-bold text-slate-800">' + esc(s.name) + '</td>' +
+						'<td class="py-3.5 px-4 text-slate-600 font-medium">' + (esc(s.subject) || "") + '</td>' +
 						'<td class="py-3.5 px-4 text-center"><span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">' + st.count + '</span></td>' +
 						'<td class="py-3.5 px-4 text-center font-extrabold text-indigo-600">' + st.score + '</td>' +
-						'<td class="py-3.5 px-4"><select id="assign-task-' + s.code + '" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white focus:ring-1 focus:ring-indigo-500 focus:outline-none">' + options + '</select></td>' +
+						'<td class="py-3.5 px-4"><select id="assign-task-' + esc(s.code) + '" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white focus:ring-1 focus:ring-indigo-500 focus:outline-none">' + options + '</select></td>' +
 						'<td class="py-3.5 px-4 text-center"><button onclick="assignSingleTask(\'' + s.code + '\')" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition">Giao việc</button></td>' +
 						'</tr>';
 				}).join("");
@@ -2215,7 +2241,7 @@
 				const cls = isBgh ? Store.bghOverrideClass : (u.homeroom || "");
 				const list = Store.data.students.filter(s => !cls || s.lop === cls);
 				const dl = document.getElementById("student-suggestions");
-				dl.innerHTML = list.map(s => '<option value="' + s.hoTen + '">').join("");
+				dl.innerHTML = list.map(s => '<option value="' + esc(s.hoTen) + '">').join("");
 			}
 
 			function onStudentInputSearch(val) {
@@ -2272,12 +2298,19 @@
 					"px-4 py-2 rounded-lg text-slate-600 hover:text-slate-900 transition";
 				if (tab === "stats") queryViolations();
 			}
+			let violationReqSeq = 0;
 			async function queryViolations() {
 				const cls = document.getElementById("filter-student-class").value;
 				const code = document.getElementById("filter-student-code").value;
 				const name = document.getElementById("filter-student-name").value;
 				const from = document.getElementById("filter-start-date").value;
 				const to = document.getElementById("filter-end-date").value;
+				if (from && to && from > to) {
+					alert("Từ ngày không được sau đến ngày.");
+					return;
+				}
+				// Mỗi lần lọc có số thứ tự; kết quả của lần cũ đến muộn sẽ bị bỏ, không ghi đè kết quả mới
+				const seq = ++violationReqSeq;
 				try {
 					const res = await apiRequest("getStudentViolations", {
 						className: cls,
@@ -2286,10 +2319,24 @@
 						fromDate: from,
 						toDate: to
 					});
+					if (seq !== violationReqSeq) return;
 					Store.currentViolationRecords = res.data || [];
+					showExcludedNote(res.excluded || 0);
 					vphsRenderFromCurrentRecords();
 				} catch (err) {
+					if (seq !== violationReqSeq) return;
 					alert("Lỗi tải vi phạm: " + err.message);
+				}
+			}
+
+			function showExcludedNote(n) {
+				const el = document.getElementById("vphsExcludedNote");
+				if (!el) return;
+				if (n > 0) {
+					el.textContent = "⚠ Có " + n + " bản ghi vi phạm có ngày không đọc được nên không nằm trong kết quả lọc theo khoảng ngày. Vui lòng kiểm tra định dạng ngày trong sheet dataHS.";
+					el.classList.remove("hidden");
+				} else {
+					el.classList.add("hidden");
 				}
 			}
 
@@ -2404,9 +2451,9 @@
 				tbody.innerHTML = students.map((s, i) =>
 					'<tr class="hover:bg-indigo-50 cursor-pointer" onclick="vphsOpenStudentDetail(\'' + s.maHS + '\')">' +
 					'<td class="py-2 px-3 text-xs text-slate-500">' + (i + 1) + '</td>' +
-					'<td class="py-2 px-3 text-xs font-mono">' + s.maHS + '</td>' +
-					'<td class="py-2 px-3 text-xs font-semibold">' + s.hoTen + '</td>' +
-					'<td class="py-2 px-3 text-xs">' + s.lop + '</td>' +
+					'<td class="py-2 px-3 text-xs font-mono">' + esc(s.maHS) + '</td>' +
+					'<td class="py-2 px-3 text-xs font-semibold">' + esc(s.hoTen) + '</td>' +
+					'<td class="py-2 px-3 text-xs">' + esc(s.lop) + '</td>' +
 					visibleTypes.map(t => '<td class="py-2 px-3 text-center text-xs">' + (s.errors[t] || "") + '</td>').join("") +
 					'<td class="py-2 px-3 text-center text-xs font-bold text-rose-600">' + s.total + '</td>' +
 					'</tr>'
@@ -2441,7 +2488,7 @@
 				document.getElementById("vphsModalDailyHistoryBody").innerHTML = records.map((r, i) =>
 					'<tr>' +
 					'<td class="py-2 px-3.5 text-xs text-slate-500">' + (i + 1) + '</td>' +
-					'<td class="py-2 px-3.5 text-xs">' + r.date + '</td>' +
+					'<td class="py-2 px-3.5 text-xs">' + esc(r.date) + '</td>' +
 					'<td class="py-2 px-3.5 text-xs">' + (r.errors || []).join(", ") + '</td>' +
 					'<td class="py-2 px-3.5 text-xs text-right font-bold">' + (r.errors || []).length + '</td>' +
 					'</tr>'
@@ -2638,7 +2685,7 @@
 				const myLeaves = Store.data.leaveRequests.filter(l => l.teacherCode === u.code);
 				document.getElementById("count-my-leaves").textContent = myLeaves.length;
 				document.getElementById("count-my-subs").textContent = Store.data.leaveRequests.filter(l =>
-					l.periods && l.periods.some(p => Utils.clean(p.subTeacher) === Utils.clean(u.name))).length;
+					l.periods && l.periods.some(p => isMySub(p, u))).length;
 				const totalSessions = myLeaves.reduce((s, l) => s + (l.periods || []).length, 0);
 				document.getElementById("stat-my-sessions-off").innerHTML = totalSessions + ' <span class="text-sm font-normal text-slate-500">buổi</span>';
 				const tbody = document.getElementById("my-leaves-table-body");
@@ -2650,9 +2697,9 @@
 					const stCls = l.status === "APPROVED_BGH" ? "bg-emerald-100 text-emerald-800" : l.status === "PENDING_BGH" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800";
 					const stText = l.status === "APPROVED_BGH" ? "✓ Đã phê duyệt" : l.status === "PENDING_BGH" ? "Chờ BGH duyệt" : "Chờ TTCM xếp";
 					return '<tr class="hover:bg-slate-50 transition border-b border-slate-100">' +
-						'<td class="py-3 px-4 font-bold text-slate-900">' + l.id + '</td>' +
-						'<td class="py-3 px-4 font-semibold text-indigo-700">' + (l.timeDisplay || "") + '</td>' +
-						'<td class="py-3 px-4 text-slate-600"><span class="inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 mr-1">' + (l.reasonCategory || "") + '</span> ' + (l.reason || '') + '</td>' +
+						'<td class="py-3 px-4 font-bold text-slate-900">' + esc(l.id) + '</td>' +
+						'<td class="py-3 px-4 font-semibold text-indigo-700">' + (esc(l.timeDisplay) || "") + '</td>' +
+						'<td class="py-3 px-4 text-slate-600"><span class="inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 mr-1">' + (esc(l.reasonCategory) || "") + '</span> ' + (esc(l.reason) || '') + '</td>' +
 						'<td class="py-3 px-4 text-center font-bold text-rose-600">' + (l.periods || []).length + ' buổi</td>' +
 						'<td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-full text-xs font-semibold ' + stCls + '">' + stText + '</span></td>' +
 						'<td class="py-3 px-4 text-center">' + (l.status === "APPROVED_BGH" ? '—' : '<span class="text-xs text-slate-400 italic">Đang chờ duyệt</span>') + '</td>' +
@@ -2663,7 +2710,7 @@
 			function renderMySubs() {
 				const u = Store.currentUser;
 				const mySubs = Store.data.leaveRequests.filter(l =>
-					l.periods && l.periods.some(p => Utils.clean(p.subTeacher) === Utils.clean(u.name))
+					l.periods && l.periods.some(p => isMySub(p, u))
 				);
 				document.getElementById("count-my-subs").textContent = mySubs.length;
 				const tbody = document.getElementById("my-subs-table-body");
@@ -2674,7 +2721,7 @@
 				const rows = [];
 				mySubs.forEach(l => {
 					(l.periods || []).forEach(p => {
-						if (Utils.clean(p.subTeacher) === Utils.clean(u.name)) {
+						if (isMySub(p, u)) {
 							rows.push({
 								leave: l,
 								period: p
@@ -2685,13 +2732,13 @@
 				tbody.innerHTML = rows.map(r => {
 					const p = r.period, l = r.leave;
 					return '<tr class="hover:bg-slate-50 transition border-b border-slate-100">' +
-						'<td class="py-3 px-4 font-bold text-rose-600">' + (p.dayOfWeek ? p.dayOfWeek + ', ' : '') + String(p.leaveDate || '').replace(/^[,;\s]+/, '') + '</td>' +
-						'<td class="py-3 px-4 font-semibold text-slate-800">' + l.teacherName + '</td>' +
-						'<td class="py-3 px-4"><span class="font-bold text-indigo-600">' + (p.class || '') + '</span> (' + (p.subSubject || 'Thay thế') + ')</td>' +
+						'<td class="py-3 px-4 font-bold text-rose-600">' + (p.dayOfWeek ? p.dayOfWeek + ', ' : '') + String(esc(p.leaveDate) || '').replace(/^[,;\s]+/, '') + '</td>' +
+						'<td class="py-3 px-4 font-semibold text-slate-800">' + esc(l.teacherName) + '</td>' +
+						'<td class="py-3 px-4"><span class="font-bold text-indigo-600">' + (esc(p.class) || '') + '</span> (' + (esc(p.subSubject) || 'Thay thế') + ')</td>' +
 						'<td class="py-3 px-4 text-center font-bold">Tiết ' + (p.periodTKB || '') + '</td>' +
 						'<td class="py-3 px-4 text-center text-slate-500">Tiết ' + (p.periodPPCT || '') + '</td>' +
-						'<td class="py-3 px-4 text-slate-700">' + (p.lessonName || '') + '</td>' +
-						'<td class="py-3 px-4 text-emerald-700 font-semibold text-xs">' + (p.makeupSchedule || 'Chưa dạy bù') + '</td>' +
+						'<td class="py-3 px-4 text-slate-700">' + (esc(p.lessonName) || '') + '</td>' +
+						'<td class="py-3 px-4 text-emerald-700 font-semibold text-xs">' + (esc(p.makeupSchedule) || 'Chưa dạy bù') + '</td>' +
 						'<td class="py-3 px-4 text-center"><span class="bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1 rounded text-xs font-bold whitespace-nowrap">Cần lên lớp</span></td>' +
 						'</tr>';
 				}).join("");
@@ -2718,10 +2765,10 @@
 				}
 				tbody.innerHTML = pageList.map(l =>
 					'<tr class="hover:bg-slate-50 transition border-b border-slate-100">' +
-					'<td class="py-3 px-4 font-bold text-slate-900">' + l.id + '</td>' +
-					'<td class="py-3 px-4 font-bold text-indigo-700">' + l.teacherName + '</td>' +
-					'<td class="py-3 px-4 text-xs">' + (l.timeDisplay || "") + '</td>' +
-					'<td class="py-3 px-4 text-slate-600">' + (l.reason || l.reasonCategory || "") + '</td>' +
+					'<td class="py-3 px-4 font-bold text-slate-900">' + esc(l.id) + '</td>' +
+					'<td class="py-3 px-4 font-bold text-indigo-700">' + esc(l.teacherName) + '</td>' +
+					'<td class="py-3 px-4 text-xs">' + (esc(l.timeDisplay) || "") + '</td>' +
+					'<td class="py-3 px-4 text-slate-600">' + (esc(l.reason) || esc(l.reasonCategory) || "") + '</td>' +
 					'<td class="py-3 px-4 text-center text-xs">' + (l.periods || []).length + '</td>' +
 					'<td class="py-3 px-4 text-center"><span class="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full text-xs font-semibold">Chờ TTCM xếp</span></td>' +
 					'<td class="py-3 px-4 text-center"><button onclick="openTtcmModal(\'' + l.id + '\')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow transition">Xếp lịch dạy thay</button></td>' +
@@ -2747,9 +2794,9 @@
 				tbody.innerHTML = pageList.map(l => {
 					const subsConfirmed = (l.periods || []).filter(p => p.subTeacher).length;
 					return '<tr class="hover:bg-slate-50 transition border-b border-slate-100">' +
-						'<td class="py-3 px-4 font-bold text-slate-900">' + l.id + '</td>' +
-						'<td class="py-3 px-4 font-semibold text-slate-800">' + l.teacherName + '</td>' +
-						'<td class="py-3 px-4 text-xs">' + (l.timeDisplay || "") + '</td>' +
+						'<td class="py-3 px-4 font-bold text-slate-900">' + esc(l.id) + '</td>' +
+						'<td class="py-3 px-4 font-semibold text-slate-800">' + esc(l.teacherName) + '</td>' +
+						'<td class="py-3 px-4 text-xs">' + (esc(l.timeDisplay) || "") + '</td>' +
 						'<td class="py-3 px-4 text-xs text-slate-600">' + subsConfirmed + '/' + (l.periods || []).length + ' tiết</td>' +
 						'<td class="py-3 px-4 text-center font-bold text-slate-700">' + (l.periods || []).length + '</td>' +
 						'<td class="py-3 px-4 text-center"><span class="bg-blue-100 text-blue-800 px-2.5 py-1 rounded-full text-xs font-semibold">Chờ BGH duyệt</span></td>' +
@@ -2785,7 +2832,7 @@
 
 			function planFileCell(p) {
 				return p.hasFile
-					? '<span class="inline-flex items-center gap-1.5 font-semibold text-slate-800"><span class="text-rose-600 text-base">📕</span> ' + (p.fileName || '') + '</span>'
+					? '<span class="inline-flex items-center gap-1.5 font-semibold text-slate-800"><span class="text-rose-600 text-base">📕</span> ' + (esc(p.fileName) || '') + '</span>'
 					: '<span class="text-slate-400 italic">Chưa có tệp đính kèm</span>';
 			}
 
@@ -2831,9 +2878,9 @@
 					'<tr class="hover:bg-amber-50/40 transition">' +
 					'<td class="py-3 px-4 text-center font-bold text-slate-400">' + (i + 1) + '</td>' +
 					'<td class="py-3 px-4">' + planPeriodBadge(p.periodLabel, 'amber') + '</td>' +
-					'<td class="py-3 px-4 font-bold text-slate-900">' + (p.title || '') + '</td>' +
+					'<td class="py-3 px-4 font-bold text-slate-900">' + (esc(p.title) || '') + '</td>' +
 					'<td class="py-3 px-4">' + planFileCell(p) + '</td>' +
-					'<td class="py-3 px-4 text-slate-500 text-xs">' + (p.updatedAt || '--') + '</td>' +
+					'<td class="py-3 px-4 text-slate-500 text-xs">' + (esc(p.updatedAt) || '--') + '</td>' +
 					'<td class="py-3 px-4 text-center whitespace-nowrap">' + planActionButtons('month', p, canWrite) + '</td>' +
 					'</tr>'
 				).join("");
@@ -2870,9 +2917,9 @@
 					'<tr class="hover:bg-amber-50/40 transition">' +
 					'<td class="py-3 px-4 text-center font-bold text-slate-400">' + (start + i + 1) + '</td>' +
 					'<td class="py-3 px-4">' + planPeriodBadge(p.periodLabel, 'indigo') + '</td>' +
-					'<td class="py-3 px-4 font-bold text-indigo-950">' + (p.title || '') + '</td>' +
+					'<td class="py-3 px-4 font-bold text-indigo-950">' + (esc(p.title) || '') + '</td>' +
 					'<td class="py-3 px-4">' + planFileCell(p) + '</td>' +
-					'<td class="py-3 px-4 text-slate-500 text-xs">' + (p.updatedAt || '--') + '</td>' +
+					'<td class="py-3 px-4 text-slate-500 text-xs">' + (esc(p.updatedAt) || '--') + '</td>' +
 					'<td class="py-3 px-4 text-center whitespace-nowrap">' + planActionButtons('week', p, canWrite) + '</td>' +
 					'</tr>'
 				).join("");
@@ -3220,11 +3267,11 @@
 				const select = document.getElementById("bulk-assign-task");
 				select.innerHTML = '<option value="">-- Chọn nhiệm vụ --</option>' + Store.data.tasks
 					.filter(t => t.status === "Còn việc")
-					.map(t => '<option value="' + t.id + '">' + t.id + ' - ' + t.title + '</option>').join("");
+					.map(t => '<option value="' + esc(t.id) + '">' + esc(t.id) + ' - ' + esc(t.title) + '</option>').join("");
 				const wrap = document.getElementById("bulk-assign-teachers");
 				wrap.innerHTML = Store.data.staff
 					.filter(s => !/BGH|HIỆU TRƯỞNG|PHT/.test((s.position || "").toUpperCase()) && s.role !== "NV")
-					.map(s => '<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" class="bulk-teacher-checkbox" value="' + s.code + '" class="w-4 h-4"> <span class="text-sm">' + s.code + ' - ' + s.name + '</span></label>').join("");
+					.map(s => '<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" class="bulk-teacher-checkbox" value="' + esc(s.code) + '" class="w-4 h-4"> <span class="text-sm">' + esc(s.code) + ' - ' + esc(s.name) + '</span></label>').join("");
 				document.getElementById("bulk-assign-modal").classList.remove("hidden");
 			}
 
@@ -3253,9 +3300,11 @@
 				}
 			}
 
-			function openEvidenceModal(taskId, teacherName) {
+			function openEvidenceModal(taskId) {
+				const reg = Store.data.registrations.find(r => r.taskId === taskId && r.teacherCode === (Store.currentUser && Store.currentUser.code));
+				const who = reg && reg.teacherName ? reg.teacherName : "";
 				document.getElementById("evidence-task-id").value = taskId;
-				document.getElementById("evidence-modal-subtitle").textContent = "Nhiệm vụ: " + taskId + (teacherName ? " - " + teacherName : "");
+				document.getElementById("evidence-modal-subtitle").textContent = "Nhiệm vụ: " + taskId + (who ? " - " + who : "");
 				document.getElementById("evidence-current-file").classList.add("hidden");
 				document.getElementById("evidence-file-input").value = "";
 				document.getElementById("evidence-modal").classList.remove("hidden");
@@ -3458,12 +3507,12 @@
 				const tbody = document.getElementById("ttcm-assign-tbody");
 				tbody.innerHTML = (leave.periods || []).map((p, i) => {
 					const options = '<option value="">-- Chọn GV --</option>' + candidates.map(s =>
-						'<option value="' + s.name + '">' + s.name + ' (' + s.subject + ')</option>').join("");
-					return '<tr>' +
-						'<td class="py-2 px-3 text-xs">' + p.leaveDate + ' - ' + (p.class || "") + '</td>' +
-						'<td class="py-2 px-3 text-xs">' + (p.lessonName || "") + '</td>' +
+						'<option value="' + esc(s.code) + '">' + esc(s.name) + ' (' + esc(s.subject) + ')</option>').join("");
+					return '<tr data-row="' + p.rowIndex + '">' +
+						'<td class="py-2 px-3 text-xs">' + esc(p.leaveDate) + ' - ' + (esc(p.class) || "") + '</td>' +
+						'<td class="py-2 px-3 text-xs">' + (esc(p.lessonName) || "") + '</td>' +
 						'<td class="py-2 px-3"><select class="ttcm-sub-teacher w-full text-xs border rounded px-2 py-1" data-idx="' + i + '">' + options + '</select></td>' +
-						'<td class="py-2 px-3"><input type="text" class="ttcm-sub-subject w-full text-xs border rounded px-2 py-1" value="' + (p.subject || "") + '"></td>' +
+						'<td class="py-2 px-3"><input type="text" class="ttcm-sub-subject w-full text-xs border rounded px-2 py-1" value="' + (esc(p.subject) || "") + '"></td>' +
 						'<td class="py-2 px-3"><input type="text" class="ttcm-makeup w-full text-xs border rounded px-2 py-1" placeholder="Chưa dạy bù"></td>' +
 						'</tr>';
 				}).join("");
@@ -3479,12 +3528,13 @@
 				const periods = [];
 				rows.forEach(tr => {
 					periods.push({
-						subTeacher: tr.querySelector(".ttcm-sub-teacher").value,
+						rowIndex: Number(tr.dataset.row),
+						subTeacherCode: tr.querySelector(".ttcm-sub-teacher").value,
 						subSubject: tr.querySelector(".ttcm-sub-subject").value.trim(),
 						makeupSchedule: tr.querySelector(".ttcm-makeup").value.trim() || "Chưa dạy bù"
 					});
 				});
-				if (periods.some(p => !p.subTeacher)) {
+				if (periods.some(p => !p.subTeacherCode)) {
 					alert("Mỗi tiết phải có GV dạy thay.");
 					return;
 				}
@@ -3647,6 +3697,7 @@
 					hideBootLoader();
 					return;
 				}
+				session.scheduleRefresh();
 				try {
 					Store.currentUser = session.user;
 					await loadInitialData();
@@ -3661,6 +3712,12 @@
 				}
 			}
 			document.addEventListener("DOMContentLoaded", bootstrap);
+			// Tab bị đưa xuống nền thì bộ đếm thời gian bị trì hoãn: quay lại thì làm mới ngay nếu cần
+			document.addEventListener("visibilitychange", () => {
+				if (document.visibilityState === "visible" && session.refreshToken && session.needsRefresh()) {
+					session.refreshQuietly();
+				}
+			});
 			window.addEventListener("focus", () => {
 				if (!Store.currentUser) return;
 				loadInitialData().then(() => {

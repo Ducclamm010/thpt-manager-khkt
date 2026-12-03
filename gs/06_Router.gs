@@ -27,7 +27,6 @@ function routeApiRequest_(data) {
   const requestId = text_(data.requestId) || Utilities.getUuid();
   const action = String(data.action || '');
   const start = Date.now();
-  let lock, lockAcquired = false;
 
   try {
     if (action === 'createSession') {
@@ -42,20 +41,16 @@ function routeApiRequest_(data) {
 
     if (!data.accessToken) {
       return jsonResponse_({
-        success: false,
-        code: 'UNAUTHORIZED',
-        error: 'Thiếu Access Token. Vui lòng đăng nhập.',
-        requestId: requestId
+        success: false, code: 'UNAUTHORIZED',
+        error: 'Thiếu Access Token. Vui lòng đăng nhập.', requestId: requestId
       });
     }
 
     const identity = validateAccessToken_(data.accessToken);
     if (!identity) {
       return jsonResponse_({
-        success: false,
-        code: 'TOKEN_EXPIRED',
-        error: 'Phiên đăng nhập hết hạn hoặc không hợp lệ.',
-        requestId: requestId
+        success: false, code: 'TOKEN_EXPIRED',
+        error: 'Phiên đăng nhập hết hạn hoặc không hợp lệ.', requestId: requestId
       });
     }
 
@@ -69,30 +64,46 @@ function routeApiRequest_(data) {
     if (CONFIG.MAINTENANCE_ENABLED && isWriteMaintenance_()) {
       return jsonResponse_({
         success: false, code: 'MAINTENANCE',
-        error: 'Hệ thống đang bảo trì ngắn, vui lòng thử lại sau ít phút.',
-        requestId: requestId
+        error: 'Hệ thống đang bảo trì ngắn, vui lòng thử lại sau ít phút.', requestId: requestId
       });
     }
+
+    return runWriteWithLock_(identity, action, data, requestId, start);
+
+  } catch (error) {
+    console.error('API action failed:', error);
+    return jsonResponse_({
+      success: false,
+      code: error.code || undefined,
+      error: error.message || 'Không thể xử lý yêu cầu.',
+      requestId: requestId
+    });
+  }
+}
+
+// Mọi thao tác ghi đều chạy trong khóa. Idempotency và kiểm tra version nằm TRONG khóa,
+// nên hai yêu cầu đồng thời không thể cùng vượt qua kiểm tra rồi cùng ghi.
+function runWriteWithLock_(identity, action, data, requestId, start) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(CONFIG.LOCK_TIMEOUT_MS)) {
+    return jsonResponse_({
+      success: false, code: 'LOCK_TIMEOUT',
+      error: 'Hệ thống đang bận, vui lòng thử lại.', requestId: requestId
+    });
+  }
+  try {
+    // Yêu cầu đã ghi thành công trước đó (client gửi lại cùng requestId) trả kết quả cũ.
+    // Kiểm tra này phải đứng TRƯỚC kiểm tra version, nếu không lần retry sẽ bị báo xung đột.
+    const idemHit = checkIdempotency_(identity.code, data.requestId);
+    if (idemHit) return jsonResponse_(idemHit);
 
     const vCheck = checkVersion_(data.baseVersion);
     if (!vCheck.ok) {
       return jsonResponse_({
         success: false, code: 'VERSION_CONFLICT',
         error: 'Dữ liệu đã bị thay đổi bởi người khác. Vui lòng tải lại.',
-        currentVersion: vCheck.current,
-        clientVersion: vCheck.clientVersion,
-        requestId: requestId
+        currentVersion: vCheck.current, clientVersion: vCheck.clientVersion, requestId: requestId
       });
-    }
-
-    const idemHit = checkIdempotency_(identity.code, data.requestId);
-    if (idemHit) return jsonResponse_(idemHit);
-
-    lock = LockService.getScriptLock();
-    lockAcquired = lock.tryLock(CONFIG.LOCK_TIMEOUT_MS);
-    if (!lockAcquired) {
-      return jsonResponse_({ success: false, code: 'LOCK_TIMEOUT',
-        error: 'Hệ thống đang bận, vui lòng thử lại.', requestId: requestId });
     }
 
     const result = dispatchWrite_(identity, action, data);
@@ -100,7 +111,6 @@ function routeApiRequest_(data) {
     let newVersion = null;
     if (result && result.success) {
       newVersion = bumpGlobalVersion_();
-
       const auditInfo = buildAuditInfo_(action, data, result);
       if (auditInfo) {
         appendAudit_(identity, action, auditInfo.sheet, auditInfo.key,
@@ -113,19 +123,10 @@ function routeApiRequest_(data) {
       version: newVersion,
       elapsed: Date.now() - start
     });
-
     saveIdempotency_(identity.code, data.requestId, finalResponse);
     return jsonResponse_(finalResponse);
-
-  } catch (error) {
-    console.error('API action failed:', error);
-    return jsonResponse_({
-      success: false,
-      error: error.message || 'Không thể xử lý yêu cầu.',
-      requestId: requestId
-    });
   } finally {
-    if (lockAcquired && lock && lock.hasLock()) lock.releaseLock();
+    lock.releaseLock();
   }
 }
 

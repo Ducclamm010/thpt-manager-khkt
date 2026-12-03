@@ -46,8 +46,12 @@ function uploadActionPlan_(data) {
   const type = text_(data.type);
   let id = text_(data.id);
   const periodNum = Number(data.periodNum) || 0;
-  const planTitle = text_(data.title);
+  const planTitle = sanitizeText_(data.title, 200);
   const fileName = text_(data.fileName);
+  if (id && !/^[MW]-\d{1,4}$/i.test(id)) {
+    return { success: false, error: 'Mã kế hoạch không hợp lệ.' };
+  }
+  id = id.toUpperCase();
   const base64 = text_(data.fileData).split(',').pop();
   const maxBase64Length = Math.ceil((CONFIG.MAX_FILE_BYTES) / 3) * 4;
 
@@ -64,6 +68,11 @@ function uploadActionPlan_(data) {
   const bytes = Utilities.base64Decode(base64);
   if (bytes.length < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46) {
     return { success: false, error: 'Nội dung tải lên không phải định dạng PDF chuẩn.' };
+  }
+  // PDF hợp lệ luôn kết thúc bằng %%EOF; file bị cắt cụt sẽ không mở được.
+  const tail = Utilities.newBlob(bytes.slice(Math.max(0, bytes.length - 4096))).getDataAsString();
+  if (tail.indexOf('%%EOF') === -1) {
+    return { success: false, error: 'Tệp PDF bị hỏng hoặc không đầy đủ (thiếu phần kết thúc).' };
   }
   const folderName = type === 'month' ? 'KH THANG' : 'KH TUAN';
   const targetFolder = getPlanFolder_(folderName);
