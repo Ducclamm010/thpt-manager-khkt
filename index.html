@@ -1810,8 +1810,8 @@
 				else if (lvl === "Chờ nghiệm thu") levelBadge = '<span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">⏳ ' + lvl + '</span>';
 				else levelBadge = '<span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">⚙️ ' + (lvl || "Đang thực hiện") + '</span>';
 				const evidenceCell = r.evidence && r.evidence.startsWith("FILE:")
-					? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">📥 Tải xuống</button>'
-					: '<span class="text-slate-400 text-xs">—</span>';
+					? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="inline-flex items-center gap-1 text-xs text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg font-semibold transition max-w-[150px] truncate">⬇ Tải tệp</button>'
+					: (r.evidence ? '<a href="' + r.evidence + '" target="_blank" class="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 underline font-semibold">🔗 Mở link</a>' : '<span class="text-xs text-slate-400 italic">Chưa có</span>');
 				const scoreCell = r.finalScore != null
 					? '<span class="font-bold text-emerald-600 whitespace-nowrap">' + r.finalScore + ' / ' + (r.baseScore || t.score || 0) + '</span>'
 					: '<span class="inline-block text-[11px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 whitespace-nowrap">Chờ BGH chấm</span>';
@@ -1935,8 +1935,8 @@
 					const t = taskMap[r.taskId] || {};
 					const hasEvidence = r.evidence && r.evidence.startsWith("FILE:");
 					const evidenceCell = hasEvidence
-						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">📥 Tải xuống</button>'
-						: '<span class="text-slate-400 text-xs">—</span>';
+						? '<button onclick="downloadEvidence(\'' + r.evidence.slice(5).split("|")[0] + '\')" class="inline-flex items-center gap-1 text-xs text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg font-semibold transition max-w-[150px] truncate">⬇ Tải tệp</button>'
+						: (r.evidence ? '<a href="' + r.evidence + '" target="_blank" class="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 underline font-semibold">🔗 Mở link</a>' : '<span class="text-xs text-slate-400 italic">Chưa có</span>');
 					const canGrade = r.level === "Chờ nghiệm thu";
 					const lvlCls = r.level === "Đã xong" ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
 						: r.level === "Chờ nghiệm thu" ? 'bg-amber-50 text-amber-800 border-amber-300'
