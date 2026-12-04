@@ -187,14 +187,11 @@
 						<div id="google-signin-btn"></div>
 					</div>
 					<div class="border-t border-slate-100 pt-4 space-y-3 text-left">
-						<p class="text-xs text-center text-slate-500">Dùng thử không cần Google: <b class="text-slate-700">tài khoản demo</b> (dữ liệu thử, không phải dữ liệu thật)</p>
-						<form id="demo-login-form" onsubmit="handleDemoLogin(event)" class="space-y-2">
-							<select id="demo-username" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-								<option value="demo_bgh">Demo BGH (Hiệu trưởng)</option>
-								<option value="demo_gv">Demo Giáo viên TTCM</option>
-							</select>
-							<button type="submit" id="demo-login-btn" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-bold transition">🧪 Đăng nhập demo</button>
-						</form>
+						<p class="text-xs text-center text-slate-500">Dùng thử không cần Google: <b class="text-slate-700">tài khoản demo</b> (làm việc như tài khoản thường, có nhãn DEMO)</p>
+						<div id="demo-login-form" class="space-y-2">
+							<button type="button" id="demo-login-demo1" onclick="handleDemoLogin('demo1')" class="demo-login-btn w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-bold transition">🧪 Demo Ban giám hiệu</button>
+							<button type="button" id="demo-login-demo2" onclick="handleDemoLogin('demo2')" class="demo-login-btn w-full py-2.5 rounded-xl bg-slate-600 hover:bg-slate-700 text-white text-sm font-bold transition">🧪 Demo giáo viên</button>
+						</div>
 						<p id="demo-login-msg" class="hidden text-xs text-rose-600 font-semibold text-center"></p>
 					</div>
 			</div>
@@ -3445,20 +3442,18 @@
 			async function handleCredentialResponse(response) {
 				try { await finishLogin(() => session.create(response.credential)); } catch (e) { /* đã hiện thông báo */ }
 			}
-			async function handleDemoLogin(e) {
-				e.preventDefault();
-				const btn = document.getElementById("demo-login-btn");
+			async function handleDemoLogin(user) {
 				const msg = document.getElementById("demo-login-msg");
-				const user = document.getElementById("demo-username").value;
+				const btns = [...document.querySelectorAll(".demo-login-btn")];
 				msg.classList.add("hidden");
-				btn.disabled = true;
+				btns.forEach(b => b.disabled = true);
 				try {
 					await finishLogin(() => session.createDemo(user));
 				} catch (err) {
 					msg.textContent = "Đăng nhập demo thất bại: " + err.message;
 					msg.classList.remove("hidden");
 				} finally {
-					btn.disabled = false;
+					btns.forEach(b => b.disabled = false);
 				}
 			}
 			async function logout() {

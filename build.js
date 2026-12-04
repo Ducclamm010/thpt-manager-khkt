@@ -13,7 +13,7 @@ const MAPPING = {
   '6':  process.env.SCHOOL_DESC     || 'Hệ thống số hóa toàn diện: Quản lý nhiệm vụ; đăng ký nghỉ và theo dõi lịch dạy thay, dạy bù; nề nếp học sinh; kế hoạch hoạt động giáo dục nhà trường.',
   '7':  process.env.SCHOOL_LOCATION || '📍 Tỉnh Y',
   '8':  process.env.SCHOOL_YEAR     || '🎓 Năm học hiện hành',
-  '9':  process.env.API_URL          || 'https://script.google.com/macros/s/AKfycbzvXOZ5yFb4_GWQKVF5Q7KCljKne-7sb1CaRKmruY6t1stWsUYY5cF2xYlBFOIM49se/exec',
+  '9':  process.env.API_URL          || 'https://script.google.com/macros/s/AKfycbxbb1vR9wtp-1is4pCNHeBYtq66_unf27j50YyEDaSf533kwGYuJRKMIIoGZDWVWMpB/exec',
   '10': CLIENT_ID
 };
 

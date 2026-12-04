@@ -21,8 +21,7 @@ const SHEETS = {
 };
 
 const CONFIG = {
-  // Yêu cầu của tài khoản demo đi vào file sandbox (DEMO_SPREADSHEET_ID), không đụng dữ liệu thật.
-  get SPREADSHEET_ID() { return dataSpreadsheetId_(); },
+  get SPREADSHEET_ID() { return getEnv_('SPREADSHEET_ID'); },
   get CLIENT_ID() { return getEnv_('CLIENT_ID'); },
   // File HỆ THỐNG: chỉ backend truy cập. Chứa Sessions (băm token) và AuditLog. Không chứa dữ liệu nghiệp vụ.
   get SYSTEM_SPREADSHEET_ID() { return getEnv_('SYSTEM_SPREADSHEET_ID'); },
@@ -136,34 +135,21 @@ const META_VERSION_KEY = 'GLOBAL_VERSION';
 const NO_VERSION_CHECK_ = new Set(['registerTask', 'registerKPI', 'createLeaveRequest', 'saveViolation', 'saveDiscipline', 'submitProof', 'submitEvidence']);
 const META_MAINT_KEY = 'MAINTENANCE_WRITE';
 
-// Tài khoản demo: chọn tên là vào (không cần Google, không cần mật khẩu). Mật khẩu đặt trong Script Properties,
-// Không cần mật khẩu. Dữ liệu demo nằm ở file sandbox (DEMO_SPREADSHEET_ID), không chạm dữ liệu thật.
-const DEMO_ACCOUNTS_ = {
-  demo_bgh: { email: 'demo.bgh@demo.local', name: 'Hiệu trưởng (DEMO)' },
-  demo_gv: { email: 'demo.gv@demo.local', name: 'Giáo viên TTCM (DEMO)' },
-};
+// Tài khoản demo: tên đăng nhập bắt đầu bằng "demo" (ví dụ demo1, demo2) và khớp cột Email
+// của một dòng trong sheet Nhân sự thật. Không có "@" nên không thể trùng email Google thật.
 function isDemoEmail_(email) {
   const e = text_(email).toLowerCase();
-  return Object.keys(DEMO_ACCOUNTS_).some(k => DEMO_ACCOUNTS_[k].email === e);
+  return e.indexOf('demo') === 0 && e.indexOf('@') < 0;
 }
+
 
 
 // ===================== 01_Helpers.gs =====================
 let cachedSS_ = null;
 let cachedSSId_ = null;
-// Phạm vi dữ liệu của yêu cầu hiện tại: false = file thật; true = file sandbox của tài khoản demo.
-let DATA_SCOPE_DEMO_ = false;
-function setDataScope_(isDemo) { DATA_SCOPE_DEMO_ = !!isDemo; }
-function dataSpreadsheetId_() {
-  return DATA_SCOPE_DEMO_ ? getEnv_('DEMO_SPREADSHEET_ID') : getEnv_('SPREADSHEET_ID');
-}
 function getSS_() {
-  const id = dataSpreadsheetId_();
-  if (!id) {
-    throw new Error(DATA_SCOPE_DEMO_
-      ? 'Chưa cấu hình DEMO_SPREADSHEET_ID. Chạy setupDemoSandbox() trong Apps Script trước.'
-      : 'Chưa cấu hình SPREADSHEET_ID trong Script Properties. Chạy setupAll() trước.');
-  }
+  const id = getEnv_('SPREADSHEET_ID');
+  if (!id) throw new Error('Chưa cấu hình SPREADSHEET_ID trong Script Properties. Chạy setupAll() trước.');
   if (!cachedSS_ || cachedSSId_ !== id) {
     cachedSS_ = SpreadsheetApp.openById(id);
     cachedSSId_ = id;
@@ -743,7 +729,6 @@ function routeApiRequest_(data) {
   const start = Date.now();
 
   try {
-    setDataScope_(false);
     if (action === 'createSession') return jsonResponse_(createSession_(data.idToken, data.deviceInfo));
     if (action === 'createDemoSession') return jsonResponse_(createDemoSession_(data.username, data.deviceInfo));
     if (action === 'refreshSession') return jsonResponse_(refreshSession_(data.refreshToken));
@@ -2472,92 +2457,6 @@ function testAuditNow() {
 }
 
 
-// ===================== 13b_Demo.gs =====================
-// Tạo file sandbox cho tài khoản demo và nạp dữ liệu mẫu. Chạy thủ công trong Apps Script.
-// Chạy lại = đặt lại toàn bộ dữ liệu demo về mẫu ban đầu (không ảnh hưởng dữ liệu thật).
-function setupDemoSandbox() {
-  const props = PropertiesService.getScriptProperties();
-  let ss = null;
-  const existingId = props.getProperty('DEMO_SPREADSHEET_ID');
-  if (existingId) {
-    try { ss = SpreadsheetApp.openById(existingId); } catch (e) { ss = null; }
-  }
-  if (!ss) {
-    ss = SpreadsheetApp.create('TEST - Cổng thông tin (DEMO, không dùng số liệu thật)');
-    props.setProperty('DEMO_SPREADSHEET_ID', ss.getId());
-  }
-
-  const spec = demoSandboxSpec_();
-  Object.keys(spec).forEach(name => {
-    const sh = ss.getSheetByName(name) || ss.insertSheet(name);
-    sh.clear();
-    const rows = spec[name];
-    const width = Math.max.apply(null, rows.map(r => r.length));
-    sh.getRange(1, 1, rows.length, width)
-      .setValues(rows.map(r => r.concat(Array(width - r.length).fill(''))));
-  });
-  ss.getSheets().forEach(sh => {
-    if (!Object.prototype.hasOwnProperty.call(spec, sh.getName())) ss.deleteSheet(sh);
-  });
-  SpreadsheetApp.flush();
-
-  Logger.log('✅ Sandbox demo sẵn sàng: ' + ss.getUrl());
-}
-
-function demoSandboxSpec_() {
-  return {
-    [SHEETS.STAFF]: [
-      ['DANH SÁCH NHÂN SỰ (DEMO)', '', '', '', '', '', ''],
-      ['Mã GV', 'Họ tên', 'Email', 'Môn', 'Tổ', 'Chức vụ', 'Lớp chủ nhiệm'],
-      ['BGH01', 'Hiệu trưởng (DEMO)', 'demo.bgh@demo.local', 'Toán', 'BGH', 'BGH', ''],
-      ['GV01', 'Giáo viên TTCM (DEMO)', 'demo.gv@demo.local', 'Toán', 'Tổ Toán', 'TTCM', '10A1'],
-      ['GV02', 'Trần Thị Hai', 'gv02.demo@demo.local', 'Văn', 'Tổ Văn', 'GV', '10A2'],
-      ['GV03', 'Lê Văn Ba', 'gv03.demo@demo.local', 'Anh', 'Tổ Anh', 'GV', ''],
-      ['GV04', 'Phạm Thị Bốn', 'gv04.demo@demo.local', 'Toán', 'Tổ Toán', 'GV', ''],
-    ],
-    [SHEETS.KPI_WAREHOUSE]: [
-      ['Mã việc', 'Tên nhiệm vụ', 'Mô tả', 'Điểm định mức', 'Hạn chót', 'Chỉ tiêu', 'Trạng thái', 'Người giao'],
-      ['T01', 'Soạn đề kiểm tra giữa kỳ', 'Soạn đề và đáp án', 5, '2026-12-31', 1, 'Còn việc', 'Ban Giám Hiệu'],
-      ['T02', 'Dự giờ đồng nghiệp', 'Dự ít nhất 2 tiết', 5, '2026-12-31', 2, 'Còn việc', 'Ban Giám Hiệu'],
-      ['T03', 'Xây dựng ngân hàng câu hỏi', 'Tối thiểu 30 câu', 3, '', 1, 'Còn việc', 'Ban Giám Hiệu'],
-    ],
-    [SHEETS.KPI_DATA]: [
-      ['Mã việc', 'Mã GV', 'Tên giáo viên', 'Trạng thái', 'Điểm định mức', 'Điểm', 'Minh chứng'],
-    ],
-    [SHEETS.STUDENTS]: [
-      ['Mã HS', 'Lớp', 'Họ tên'],
-      ['HS001', '10A1', 'Nguyễn Minh Anh'],
-      ['HS002', '10A1', 'Trần Quốc Bảo'],
-      ['HS003', '10A1', 'Lê Thu Cúc'],
-      ['HS004', '10A2', 'Phạm Gia Duy'],
-      ['HS005', '10A2', 'Hoàng Mai Em'],
-    ],
-    [SHEETS.VIOLATIONS]: [
-      ['Mã HS', 'Ngày', 'Lớp', 'Họ tên', 'Đi muộn', 'Không làm bài tập', 'Nói chuyện riêng'],
-    ],
-    [SHEETS.DISCIPLINE]: [
-      ['Ngày', 'Mã HS', 'Lớp', 'Họ tên', 'Nội dung', 'Điểm', 'Người ghi nhận'],
-    ],
-    [SHEETS.LEAVE]: [
-      ['Mã đơn', 'Mã GV', 'Họ tên', 'Môn', 'Tổ', 'Loại nghỉ', 'Lý do', 'Thời gian gửi', 'Ngày nghỉ', 'Buổi', 'Lớp', 'Tiết TKB', 'Tiết PPCT', 'Tên bài', 'GV dạy thay', 'Môn dạy thay', 'Lịch dạy bù', 'Trạng thái', 'Cập nhật', 'Mã GV dạy thay'],
-    ],
-    [SHEETS.TKB]: [
-      ['Thứ', 'Tiết', '10A1', '10A2', '11B1'],
-      ['Thứ 2', '1', 'Toán-GV01', 'Văn-GV02', 'Anh-GV03'],
-      ['', '2', 'Toán-GV01', 'Văn-GV02', ''],
-      ['Thứ 3', '1', 'Văn-GV02', 'Toán-GV01', 'Anh-GV03'],
-      ['', '2', '', 'Toán-GV01', ''],
-    ],
-    [SHEETS.PLAN]: [
-      ['Mã', 'Loại', 'Số', 'Tên', 'Tệp', 'Mã tệp', 'Cập nhật'],
-    ],
-    [SHEETS.META]: [
-      ['Key', 'Value'],
-      [META_VERSION_KEY, 0],
-    ],
-  };
-}
-
 // ===================== 14_Session.gs =====================
 const SESSION_CONFIG = {
   ACCESS_TTL: 900,
@@ -2664,22 +2563,18 @@ function sessionResponse_(identity, accessToken, refreshToken) {
 }
 
 function createSession_(idToken, deviceInfo) {
-  setDataScope_(false);
   const identity = authenticateRequest_(idToken);
   if (identity.demo) throw sessionError_('Tài khoản này chỉ đăng nhập bằng tài khoản demo.', 'FORBIDDEN');
   // Mỗi tài khoản Google chỉ có một phiên: đăng nhập ở máy mới sẽ kết thúc phiên ở các máy khác.
   return issueSession_(identity, deviceInfo, true);
 }
 
-// Đăng nhập demo (không cần Google). Demo được đăng nhập đồng thời nhiều máy, không bị kết thúc phiên.
 function createDemoSession_(username, deviceInfo) {
-  const key = text_(username).toLowerCase();
-  const acc = Object.prototype.hasOwnProperty.call(DEMO_ACCOUNTS_, key) ? DEMO_ACCOUNTS_[key] : null;
-  if (!acc) throw sessionError_('Tài khoản demo không tồn tại.', 'DEMO_LOGIN');
-  setDataScope_(true);
-  const staff = findStaffByEmail_(acc.email);
-  if (!staff) throw sessionError_('Chưa có dữ liệu demo. Chạy setupDemoSandbox() trong Apps Script.', 'CONFIG');
-  return issueSession_(buildIdentityFromStaff_(staff, acc.email, acc.name), deviceInfo, false);
+  const email = text_(username).toLowerCase();
+  if (!isDemoEmail_(email)) throw sessionError_('Tên tài khoản demo phải bắt đầu bằng "demo", ví dụ demo1.', 'DEMO_LOGIN');
+  const staff = findStaffByEmail_(email);
+  if (!staff) throw sessionError_('Chưa có tài khoản "' + email + '" trong sheet Nhân sự. Hãy thêm dòng có cột Email = ' + email + '.', 'DEMO_LOGIN');
+  return issueSession_(buildIdentityFromStaff_(staff, email, 'Tài khoản demo ' + email), deviceInfo, false);
 }
 
 // Cấp phiên mới. replaceOthers = true: kết thúc mọi phiên cũ của cùng tài khoản và đánh dấu
@@ -2755,7 +2650,6 @@ function refreshSession_(refreshToken) {
       throw sessionError_('Phiên đã hết hạn, vui lòng đăng nhập lại.');
     }
 
-    setDataScope_(isDemoEmail_(email));
     const staff = findStaffByEmail_(email);
     if (!staff) {
       deleteSessionRows_(sh, [hit.rowNumber]);
@@ -2836,7 +2730,6 @@ function validateAccessToken_(accessToken) {
     return null;
   }
   const email = text_(entry.identity.email).toLowerCase();
-  setDataScope_(isDemoEmail_(email));
   // Đọc lại Nhân sự mỗi lần: đổi chức vụ/xóa khỏi danh sách có hiệu lực ngay, không chờ hết token.
   const staff = findStaffByEmail_(email);
   if (!staff) return null;
