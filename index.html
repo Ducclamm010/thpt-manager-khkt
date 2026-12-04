@@ -103,14 +103,66 @@
 			.hidden {
 				display: none
 			}
+
+			#sync-toast {
+				position: fixed;
+				right: 16px;
+				bottom: 16px;
+				z-index: 120;
+				display: none;
+				align-items: center;
+				gap: 10px;
+				max-width: 420px;
+				padding: 12px 16px;
+				border-radius: 14px;
+				background: #0f172a;
+				color: #f8fafc;
+				box-shadow: 0 12px 30px rgba(15, 23, 42, 0.25);
+				font-size: 13px;
+				font-weight: 600;
+			}
+			#sync-toast.is-visible { display: flex; }
+			#sync-toast.is-success { background: #166534; }
+			#sync-toast.is-error { background: #991b1b; }
 		</style>
 	</head>
 	<body class="bg-slate-50 min-h-screen text-slate-800 flex flex-col">
-		<div id="boot-loader" style="position:fixed;inset:0;z-index:100;background:#f8fafc;" class="flex flex-col items-center justify-center gap-3 transition-opacity duration-300">
+		<div id="boot-loader" style="position:fixed;inset:0;z-index:110;background:#f8fafc;" class="flex flex-col items-center justify-center gap-3 transition-opacity duration-300">
 			<div class="w-10 h-10 rounded-full border-4 border-indigo-200 border-t-indigo-600 animate-spin"></div>
-			<p class="text-sm font-semibold text-slate-600">Đang tải dữ liệu...</p>
+			<p class="text-sm font-semibold text-slate-600">Đang kiểm tra phiên đăng nhập...</p>
 		</div>
 
+		<section id="auth-gate" class="hidden min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-100 via-indigo-50/40 to-slate-100">
+			<div class="bg-white rounded-3xl max-w-lg w-full p-7 sm:p-8 shadow-2xl border border-slate-200/80 text-center space-y-4">
+				<img src="logo.jpg" alt="Logo" class="w-16 h-16 object-contain rounded-full shadow-md border border-slate-200 bg-white p-1 mx-auto" onerror="this.src='https://placehold.co/80x80?text=THPT'">
+				<div>
+					<h1 class="text-lg sm:text-xl font-black text-slate-900 uppercase">{2}</h1>
+					<p class="text-xs text-slate-500 mt-0.5">{3}</p>
+				</div>
+				<div class="border-t border-slate-100 pt-4 space-y-2">
+					<h2 class="text-base font-bold text-slate-800">Đăng Nhập Hệ Thống</h2>
+					<p id="auth-gate-msg" class="text-xs text-indigo-600 font-semibold px-2">Vui lòng đăng nhập bằng tài khoản Google có trong Sheet Nhân sự để sử dụng hệ thống.</p>
+				</div>
+				<div id="webview-warning-box" class="hidden bg-amber-50 border border-amber-300 rounded-2xl p-4 text-left space-y-3">
+					<div class="flex items-start gap-2.5">
+						<span class="text-xl">⚠️</span>
+						<div class="text-xs text-amber-900 leading-relaxed">
+							<b class="text-amber-950 block mb-0.5">Trình duyệt Zalo/Messenger không hỗ trợ đăng nhập Google!</b>
+							Vui lòng mở bằng <b>Chrome</b> hoặc <b>Safari</b>.
+						</div>
+					</div>
+					<div class="flex flex-col sm:flex-row gap-2 pt-1">
+						<button type="button" onclick="openInExternalBrowser()" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-sm transition">🚀 Mở ngay bằng trình duyệt ngoài</button>
+						<button type="button" onclick="copyCurrentAppUrl()" class="w-full py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition">📋 Sao chép liên kết</button>
+					</div>
+				</div>
+				<div id="google-signin-wrapper" class="flex justify-center pt-1">
+					<div id="google-signin-btn"></div>
+				</div>
+			</div>
+		</section>
+
+		<div id="app-shell" class="hidden min-h-screen flex flex-col">
 		<header class="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-50 shadow-sm no-print flex-shrink-0">
 			<div class="w-full max-w-[2200px] mx-auto px-4 sm:px-6 xl:px-10 2xl:px-14 h-14 flex items-center justify-between">
 				<div class="flex items-center gap-3 cursor-pointer" onclick="goToHome()">
@@ -981,6 +1033,7 @@
 				</div>
 			</section>
 		</main>
+		</div>
 
 		<div id="vphsStudentDetailModal" class="hidden fixed inset-0 z-[70] overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
 			<div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl overflow-hidden">
@@ -1088,29 +1141,9 @@
 			</div>
 		</div>
 
-		<div id="login-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
-			<div class="bg-white rounded-3xl max-w-lg w-full p-7 shadow-2xl border border-slate-100 text-center relative max-h-[90vh] overflow-y-auto">
-				<button onclick="closeLoginModal()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-xl font-bold">✕</button>
-				<div class="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-3 text-3xl font-bold">🎓</div>
-				<h3 class="text-xl font-black text-slate-900 mb-1">Xác Thực Tài Khoản</h3>
-				<p id="login-modal-msg" class="text-xs text-indigo-600 font-semibold mb-4 px-2">Đăng nhập bằng tài khoản Google có trong Sheet Nhân sự.</p>
-				<div id="webview-warning-box" class="hidden bg-amber-50 border border-amber-300 rounded-2xl p-4 mb-4 text-left space-y-3">
-					<div class="flex items-start gap-2.5">
-						<span class="text-xl">⚠️</span>
-						<div class="text-xs text-amber-900 leading-relaxed">
-							<b class="text-amber-950 block mb-0.5">Trình duyệt Zalo/Messenger không hỗ trợ đăng nhập Google!</b>
-							Mở bằng <b>Chrome</b> hoặc <b>Safari</b>.
-						</div>
-					</div>
-					<div class="flex flex-col sm:flex-row gap-2 pt-1">
-						<button type="button" onclick="openInExternalBrowser()" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-sm transition">🚀 Mở ngay bằng trình duyệt ngoài</button>
-						<button type="button" onclick="copyCurrentAppUrl()" class="w-full py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition">📋 Sao chép liên kết</button>
-					</div>
-				</div>
-				<div id="google-signin-wrapper" class="flex justify-center mb-4">
-					<div id="google-signin-btn"></div>
-				</div>
-			</div>
+		<div id="sync-toast" role="status" aria-live="polite">
+			<span id="sync-toast-spinner" class="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin flex-shrink-0"></span>
+			<span id="sync-toast-text">Đang đồng bộ dữ liệu...</span>
 		</div>
 
 		<div id="evidence-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
@@ -1580,91 +1613,186 @@
 				return !!p.subTeacher && Utils.clean(p.subTeacher) === Utils.clean(u.name);
 			};
 
+			const ACTION_LABELS = {
+				getInitialData: { pending: "Đang tải và đồng bộ dữ liệu hệ thống..." },
+				registerTask: { pending: "Đang đăng ký nhiệm vụ KPI...", done: "Đã đăng ký nhiệm vụ thành công." },
+				submitProof: { pending: "Đang tải minh chứng lên Drive và đồng bộ...", done: "Đã nộp minh chứng thành công." },
+				gradeTask: { pending: "Đang lưu điểm KPI và đồng bộ...", done: "Đã chấm điểm thành công." },
+				assignTask: { pending: "Đang phân công nhiệm vụ KPI...", done: "Đã giao nhiệm vụ thành công." },
+				bulkAssignTask: { pending: "Đang giao nhiệm vụ hàng loạt...", done: "Đã giao nhiệm vụ hàng loạt." },
+				addNewTask: { pending: "Đang tạo nhiệm vụ mới...", done: "Đã tạo nhiệm vụ mới." },
+				updateTask: { pending: "Đang cập nhật nhiệm vụ...", done: "Đã cập nhật nhiệm vụ." },
+				deleteTask: { pending: "Đang xóa nhiệm vụ và đồng bộ...", done: "Đã xóa nhiệm vụ." },
+				getStudentViolations: { pending: "Đang tra cứu dữ liệu vi phạm..." },
+				saveViolation: { pending: "Đang lưu ghi nhận vi phạm...", done: "Đã lưu ghi nhận vi phạm." },
+				createLeaveRequest: { pending: "Đang gửi đơn xin nghỉ và đồng bộ...", done: "Đã gửi đơn xin nghỉ." },
+				updateLeaveStatus: { pending: "Đang cập nhật trạng thái đơn nghỉ...", done: "Đã cập nhật đơn nghỉ." },
+				uploadActionPlan: { pending: "Đang tải tệp kế hoạch lên Drive...", done: "Đã lưu kế hoạch hoạt động." },
+				getActionPlanFile: { pending: "Đang tải tệp kế hoạch từ Drive..." },
+				downloadKpiEvidence: { pending: "Đang tải tệp minh chứng từ Drive..." }
+			};
+
+			const SyncUI = (() => {
+				let pending = 0;
+				let timer = null;
+				const toast = () => document.getElementById("sync-toast");
+				const textEl = () => document.getElementById("sync-toast-text");
+				const spinEl = () => document.getElementById("sync-toast-spinner");
+
+				function start(msg) {
+					clearTimeout(timer);
+					pending++;
+					const el = toast();
+					if (!el) return;
+					el.classList.remove("is-success", "is-error");
+					el.classList.add("is-visible");
+					if (spinEl()) spinEl().classList.remove("hidden");
+					if (textEl()) textEl().textContent = msg || "Đang đồng bộ dữ liệu...";
+				}
+
+				function end(msg, isError = false) {
+					pending = Math.max(0, pending - 1);
+					if (pending > 0) return;
+					const el = toast();
+					if (!el) return;
+					if (!msg) {
+						el.classList.remove("is-visible", "is-success", "is-error");
+						return;
+					}
+					if (spinEl()) spinEl().classList.add("hidden");
+					el.classList.remove("is-success", "is-error");
+					el.classList.add("is-visible", isError ? "is-error" : "is-success");
+					if (textEl()) textEl().textContent = msg;
+					timer = setTimeout(() => {
+						if (pending === 0) el.classList.remove("is-visible", "is-success", "is-error");
+					}, isError ? 4000 : 2500);
+				}
+
+				return { start, end };
+			})();
+
+			function showAuthGate(message) {
+				const shell = document.getElementById("app-shell");
+				const gate = document.getElementById("auth-gate");
+				if (shell) shell.classList.add("hidden");
+				if (gate) gate.classList.remove("hidden");
+				if (message) {
+					const msgEl = document.getElementById("auth-gate-msg");
+					if (msgEl) msgEl.textContent = message;
+				}
+				if (/Zalo|FBAN|FBAV|Messenger/i.test(navigator.userAgent)) {
+					const warn = document.getElementById("webview-warning-box");
+					if (warn) warn.classList.remove("hidden");
+				}
+				initGoogleSignIn();
+			}
+
+			function showAppShell() {
+				const gate = document.getElementById("auth-gate");
+				const shell = document.getElementById("app-shell");
+				if (gate) gate.classList.add("hidden");
+				if (shell) shell.classList.remove("hidden");
+			}
+
 			async function apiRequest(action, payload = {}, retry = 0) {
-				if (!session.accessToken || session.needsRefresh()) {
-					if (!session.refreshToken) {
-						openLoginModal();
-						throw new Error("Chưa đăng nhập.");
-					}
-					try {
-						await session.refresh();
-					} catch (err) {
-						if (session.isInvalid(err)) {
-							openLoginModal();
-							throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
-						}
-						if (!session.accessToken) throw new Error("Không thể làm mới phiên, vui lòng thử lại.");
-					}
-				}
+				const label = ACTION_LABELS[action] || { pending: "Đang xử lý và đồng bộ dữ liệu..." };
+				const isTopCall = retry === 0;
+				if (isTopCall) SyncUI.start(label.pending);
 
-				const requestId = Utils.uuid();
-				const baseVersion = Store.version;
-				const controller = new AbortController();
-				const timeoutId = setTimeout(() => controller.abort(), 30000);
-
-				let json;
 				try {
-					const res = await fetch(CONFIG.API_URL, {
-					method: "POST",
-					headers: { "Content-Type": "text/plain;charset=utf-8" },
-					body: JSON.stringify({
-						action,
-						accessToken: session.accessToken,
-						requestId,
-						baseVersion,
-						...payload
-					}),
-					signal: controller.signal
-					});
-
-					if (!res.ok) throw new Error("HTTP " + res.status);
-					json = await res.json();
-				} catch (err) {
-					if (err.name === 'AbortError') throw new Error("Kết nối quá thời gian. Vui lòng kiểm tra mạng.");
-					throw err;
-				} finally {
-					clearTimeout(timeoutId);
-				}
-
-				if (json.code === "TOKEN_EXPIRED" && retry < 1) {
-					try {
-						await session.refresh(true);
-					} catch (err) {
-						if (session.isInvalid(err)) {
-							openLoginModal();
-							throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+					if (!session.accessToken || session.needsRefresh()) {
+						if (!session.refreshToken) {
+							showAuthGate("Vui lòng đăng nhập bằng tài khoản Google để tiếp tục.");
+							throw new Error("Chưa đăng nhập.");
 						}
-						throw new Error("Không thể làm mới phiên, vui lòng thử lại.");
+						try {
+							if (isTopCall) SyncUI.start("Đang làm mới phiên đăng nhập...");
+							try {
+								await session.refresh();
+							} finally {
+								if (isTopCall) SyncUI.end();
+							}
+						} catch (err) {
+							if (session.isInvalid(err)) {
+								showAuthGate("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+								throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+							}
+							if (!session.accessToken) throw new Error("Không thể làm mới phiên, vui lòng thử lại.");
+						}
 					}
-					return apiRequest(action, payload, retry + 1);
-				}
 
-				if (json.code === "UNAUTHORIZED") {
-					session.clear();
-					if (typeof openLoginModal === 'function') openLoginModal();
+					const requestId = Utils.uuid();
+					const baseVersion = Store.version;
+					const controller = new AbortController();
+					const timeoutId = setTimeout(() => controller.abort(), 30000);
+
+					let json;
+					try {
+						const res = await fetch(CONFIG.API_URL, {
+							method: "POST",
+							headers: { "Content-Type": "text/plain;charset=utf-8" },
+							body: JSON.stringify({
+								action,
+								accessToken: session.accessToken,
+								requestId,
+								baseVersion,
+								...payload
+							}),
+							signal: controller.signal
+						});
+						if (!res.ok) throw new Error("HTTP " + res.status);
+						json = await res.json();
+					} catch (err) {
+						if (err.name === "AbortError") throw new Error("Kết nối quá thời gian. Vui lòng kiểm tra mạng.");
+						throw err;
+					} finally {
+						clearTimeout(timeoutId);
+					}
+
+					if (json.code === "TOKEN_EXPIRED" && retry < 1) {
+						try {
+							await session.refresh(true);
+						} catch (err) {
+							if (session.isInvalid(err)) {
+								showAuthGate("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+								throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+							}
+							throw new Error("Không thể làm mới phiên, vui lòng thử lại.");
+						}
+						return await apiRequest(action, payload, retry + 1);
+					}
+
+					if (json.code === "UNAUTHORIZED") {
+						session.clear();
+						showAuthGate("Phiên không còn hiệu lực. Vui lòng đăng nhập lại.");
 						throw new Error("Vui lòng đăng nhập để tiếp tục.");
-				}
+					}
 
-				if (json.code === "VERSION_CONFLICT" && retry < 1) {
-					await loadInitialData();
-					return apiRequest(action, payload, retry + 1);
-				}
+					if (json.code === "VERSION_CONFLICT" && retry < 1) {
+						await loadInitialData();
+						return await apiRequest(action, payload, retry + 1);
+					}
 
-				if (json.code === "LOCK_TIMEOUT" && retry < 3) {
-					await new Promise(r => setTimeout(r, 2000 * (retry + 1)));
-					return apiRequest(action, payload, retry + 1);
-				}
+					if (json.code === "LOCK_TIMEOUT" && retry < 3) {
+						await new Promise(r => setTimeout(r, 2000 * (retry + 1)));
+						return await apiRequest(action, payload, retry + 1);
+					}
 
-				if (json.code === "MAINTENANCE") {
-					throw new Error("Hệ thống đang bảo trì ngắn, vui lòng thử lại sau ít phút.");
-				}
+					if (json.code === "MAINTENANCE") {
+						throw new Error("Hệ thống đang bảo trì ngắn, vui lòng thử lại sau ít phút.");
+					}
 
-				if (!json.success) {
-					throw new Error(json.error || json.message || "Lỗi không xác định.");
-				}
+					if (!json.success) {
+						throw new Error(json.error || json.message || "Lỗi không xác định.");
+					}
 
-				if (json.version != null) Store.version = json.version;
+					if (json.version != null) Store.version = json.version;
+					if (isTopCall) SyncUI.end(label.done || "");
 					return json;
+				} catch (err) {
+					if (isTopCall) SyncUI.end(err.message || "Đồng bộ thất bại.", true);
+					throw err;
+				}
 			}
 
 			const DATA_CACHE_KEY = "thpt-data-cache-v2"; // đổi khóa để bỏ cache cũ (có email/lớp CN lộ trước đây)
@@ -2980,15 +3108,12 @@
 				renderWeekPlans();
 			}
 
-			function openLoginModal() {
-				document.getElementById("login-modal").classList.remove("hidden");
-				const isWebView = /Zalo|FBAN|FBAV|Messenger/i.test(navigator.userAgent);
-				if (isWebView) document.getElementById("webview-warning-box").classList.remove("hidden");
-				initGoogleSignIn();
+			function openLoginModal(msg) {
+				showAuthGate(msg || "Vui lòng đăng nhập bằng tài khoản Google có trong Sheet Nhân sự.");
 			}
 
 			function closeLoginModal() {
-				document.getElementById("login-modal").classList.add("hidden");
+				showAppShell();
 			}
 
 			let gsiInitialized = false;
@@ -3011,33 +3136,41 @@
 					});
 					gsiInitialized = true;
 				}
-				box.innerHTML = "";
-				google.accounts.id.renderButton(box, {
-					theme: "outline",
-					size: "large",
-					text: "signin_with",
-					locale: "vi"
-				});
+				if (box) {
+					box.innerHTML = "";
+					google.accounts.id.renderButton(box, {
+						theme: "outline",
+						size: "large",
+						text: "signin_with",
+						locale: "vi"
+					});
+				}
 			}
 			async function handleCredentialResponse(response) {
-				showBootLoader("Đang đăng nhập...");
+				showBootLoader("Đang xác thực tài khoản...");
 				try {
 					await session.create(response.credential);
 					Store.currentUser = session.user;
+					showBootLoader("Đang đồng bộ dữ liệu ban đầu...");
 					await loadInitialData();
 					updateUserBar();
-					closeLoginModal();
+					showAppShell();
 					goToHome();
 					updateBadges();
 				} catch (err) {
-					alert("Đăng nhập thất bại: " + err.message);
+					showAuthGate("Đăng nhập thất bại: " + err.message);
 				} finally {
 					hideBootLoader();
 				}
 			}
 			async function logout() {
 				if (!confirm("Bạn chắc chắn muốn đăng xuất?")) return;
-				await session.logout();
+				SyncUI.start("Đang đăng xuất và đồng bộ phiên...");
+				try {
+					await session.logout();
+				} finally {
+					SyncUI.end();
+				}
 				clearDataCache();
 				Store.currentUser = null;
 				Store.data = {
@@ -3053,7 +3186,7 @@
 					weekPlans: []
 				};
 				Store.version = null;
-				location.reload();
+				showAuthGate("Bạn đã đăng xuất. Vui lòng đăng nhập lại để sử dụng hệ thống.");
 			}
 
 			function openInExternalBrowser() {
@@ -3064,9 +3197,8 @@
 					window.open(url, "_system");
 				}
 			}
-
 			function copyCurrentAppUrl() {
-				navigator.clipboard.writeText(window.location.href).then(() => alert("Đã sao chép liên kết."));
+				navigator.clipboard.writeText(window.location.href).then(() => alert("Đã sao chép liên kết!"));
 			}
 
 			function switchMyTaskTab(tab) {
@@ -3095,95 +3227,21 @@
 				renderKpiWarehouse();
 			}
 
-			function changePageSize(size) {
-				Store.pageSize = parseInt(size);
-				Store.page = 1;
-				renderKpiWarehouse();
-			}
+			const PAGINATORS = {
+				kpi:        { pageKey: "page", sizeKey: "pageSize", render: renderKpiWarehouse },
+				bgh:        { pageKey: "bghPage", sizeKey: "bghPageSize", render: renderBghGrading },
+				bghCatalog: { pageKey: "bghCatalogPage", sizeKey: "bghCatalogPageSize", render: renderBghCatalog },
+				ttcmLeave:  { pageKey: "ttcmLeavePage", sizeKey: "ttcmLeavePageSize", render: renderTtcmLeaves },
+				bghLeave:   { pageKey: "bghLeavePage", sizeKey: "bghLeavePageSize", render: renderBghLeaves }
+			};
+			function setPageSize(key, size) { const p = PAGINATORS[key]; Store[p.sizeKey] = Number(size) || 10; Store[p.pageKey] = 1; p.render(); }
+			function stepPage(key, delta) { const p = PAGINATORS[key]; Store[p.pageKey] = Math.max(1, Store[p.pageKey] + delta); p.render(); }
 
-			function prevPage() {
-				if (Store.page > 1) {
-					Store.page--;
-					renderKpiWarehouse();
-				}
-			}
-
-			function nextPage() {
-				Store.page++;
-				renderKpiWarehouse();
-			}
-
-			function changeBghPageSize(size) {
-				Store.bghPageSize = parseInt(size);
-				Store.bghPage = 1;
-				renderBghGrading();
-			}
-
-			function prevBghPage() {
-				if (Store.bghPage > 1) {
-					Store.bghPage--;
-					renderBghGrading();
-				}
-			}
-
-			function nextBghPage() {
-				Store.bghPage++;
-				renderBghGrading();
-			}
-
-			function changeBghCatalogPageSize(size) {
-				Store.bghCatalogPageSize = parseInt(size);
-				Store.bghCatalogPage = 1;
-				renderBghCatalog();
-			}
-
-			function prevBghCatalogPage() {
-				if (Store.bghCatalogPage > 1) {
-					Store.bghCatalogPage--;
-					renderBghCatalog();
-				}
-			}
-
-			function nextBghCatalogPage() {
-				Store.bghCatalogPage++;
-				renderBghCatalog();
-			}
-
-			function changeTtcmLeavePageSize(size) {
-				Store.ttcmLeavePageSize = parseInt(size);
-				Store.ttcmLeavePage = 1;
-				renderTtcmLeaves();
-			}
-
-			function prevTtcmLeavePage() {
-				if (Store.ttcmLeavePage > 1) {
-					Store.ttcmLeavePage--;
-					renderTtcmLeaves();
-				}
-			}
-
-			function nextTtcmLeavePage() {
-				Store.ttcmLeavePage++;
-				renderTtcmLeaves();
-			}
-
-			function changeBghLeavePageSize(size) {
-				Store.bghLeavePageSize = parseInt(size);
-				Store.bghLeavePage = 1;
-				renderBghLeaves();
-			}
-
-			function prevBghLeavePage() {
-				if (Store.bghLeavePage > 1) {
-					Store.bghLeavePage--;
-					renderBghLeaves();
-				}
-			}
-
-			function nextBghLeavePage() {
-				Store.bghLeavePage++;
-				renderBghLeaves();
-			}
+			const changePageSize = s => setPageSize("kpi", s), prevPage = () => stepPage("kpi", -1), nextPage = () => stepPage("kpi", 1);
+			const changeBghPageSize = s => setPageSize("bgh", s), prevBghPage = () => stepPage("bgh", -1), nextBghPage = () => stepPage("bgh", 1);
+			const changeBghCatalogPageSize = s => setPageSize("bghCatalog", s), prevBghCatalogPage = () => stepPage("bghCatalog", -1), nextBghCatalogPage = () => stepPage("bghCatalog", 1);
+			const changeTtcmLeavePageSize = s => setPageSize("ttcmLeave", s), prevTtcmLeavePage = () => stepPage("ttcmLeave", -1), nextTtcmLeavePage = () => stepPage("ttcmLeave", 1);
+			const changeBghLeavePageSize = s => setPageSize("bghLeave", s), prevBghLeavePage = () => stepPage("bghLeave", -1), nextBghLeavePage = () => stepPage("bghLeave", 1);
 			async function registerTask(taskId) {
 				if (!confirm("Đăng ký nhiệm vụ " + taskId + "?")) return;
 				try {
@@ -3744,19 +3802,26 @@
 				setupDateBadge();
 				initGoogleSignIn();
 				if (!session.loadFromStorage()) {
+					showAuthGate("Vui lòng đăng nhập bằng tài khoản Google có trong Sheet Nhân sự.");
 					hideBootLoader();
 					return;
 				}
+				showBootLoader("Đang tự động đăng nhập và đồng bộ dữ liệu...");
 				session.scheduleRefresh();
 				try {
+					if (session.needsRefresh()) {
+						await session.refresh();
+					}
 					Store.currentUser = session.user;
 					await loadInitialData();
 					updateUserBar();
+					showAppShell();
 					goToHome();
 					updateBadges();
 				} catch (err) {
 					console.warn("Session restore failed:", err);
 					session.clear();
+					showAuthGate("Phiên đăng nhập trước đó đã hết hạn. Vui lòng đăng nhập lại.");
 				} finally {
 					hideBootLoader();
 				}
