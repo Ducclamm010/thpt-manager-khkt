@@ -8,9 +8,16 @@ function getEnv_(key, fallback) {
 const CONFIG = {
   get SPREADSHEET_ID() { return getEnv_('SPREADSHEET_ID'); },
   get CLIENT_ID()      { return getEnv_('CLIENT_ID'); },
+  // File HỆ THỐNG: chỉ backend truy cập. Chứa Sessions (băm token) và AuditLog. Không chứa dữ liệu nghiệp vụ.
+  get SYSTEM_SPREADSHEET_ID() { return getEnv_('SYSTEM_SPREADSHEET_ID'); },
   SNAPSHOT_FOLDER: 'System_Snapshots',
   BACKUP_FOLDER: 'System_Backups',
   BACKUP_KEEP_DAYS: 7,
+  BACKUP_MIN_KEEP: 3,
+  // Chỉ các sheet này giữ dữ liệu trong bản backup. Mọi sheet khác (AuditLog, Sessions...) bị làm trắng trong bản copy.
+  BACKUP_KEEP_SHEETS: ['Nhân sự', 'HS', 'dataHS', 'LichNghi', 'kho KPI', 'data', 'KeHoach', 'TKB', 'NeNep', 'Meta'],
+  // File hệ thống: chỉ giữ AuditLog. Sessions luôn bị làm trắng trong bản copy.
+  BACKUP_KEEP_SYSTEM_SHEETS: ['AuditLog'],
   AUTH_CACHE_TTL: 600,
   LOCK_TIMEOUT_MS: 15000,
   MAX_FILE_BYTES: 10 * 1024 * 1024,

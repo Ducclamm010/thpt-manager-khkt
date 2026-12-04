@@ -1316,26 +1316,42 @@
 					this.accessExpiresAt = 0;
 					this.refreshExpiresAt = 0;
 				}
-				loadFromStorage() {
+
+				// ---- Bộ nhớ chung (localStorage) là nguồn sự thật duy nhất cho mọi tab ----
+				readStored() {
 					try {
 						const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
-						if (!raw) return false;
-						const s = JSON.parse(raw);
-						if (!s.accessToken || !s.refreshToken) return false;
-						if (s.refreshExpiresAt && Date.now() >= s.refreshExpiresAt) {
-							localStorage.removeItem(CONFIG.STORAGE_KEY);
-							return false;
-						}
-						this.accessToken = s.accessToken;
-						this.refreshToken = s.refreshToken;
-						this.user = s.user;
-						this.accessExpiresAt = s.accessExpiresAt || 0;
-						this.refreshExpiresAt = s.refreshExpiresAt || 0;
-						return true;
+						return raw ? JSON.parse(raw) : null;
 					} catch (e) {
-						console.error("Lỗi đọc session từ bộ nhớ:", e);
+						return null;
+					}
+				}
+				applyStored(s) {
+					this.accessToken = s.accessToken;
+					this.refreshToken = s.refreshToken;
+					this.user = s.user;
+					this.accessExpiresAt = s.accessExpiresAt || 0;
+					this.refreshExpiresAt = s.refreshExpiresAt || 0;
+				}
+				loadFromStorage() {
+					const s = this.readStored();
+					if (!s || !s.accessToken || !s.refreshToken) return false;
+					if (s.refreshExpiresAt && Date.now() >= s.refreshExpiresAt) {
+						try { localStorage.removeItem(CONFIG.STORAGE_KEY); } catch (e) {}
 						return false;
 					}
+					this.applyStored(s);
+					return true;
+				}
+				// Tab khác có thể vừa xoay token hoặc đăng nhập lại: lấy bản mới nhất.
+				// Trả true nếu token trong bộ nhớ chung khác với token đang giữ.
+				syncFromStorage() {
+					const s = this.readStored();
+					if (s && s.refreshToken && s.refreshToken !== this.refreshToken) {
+						this.applyStored(s);
+						return true;
+					}
+					return false;
 				}
 				saveToStorage(accessExpiresInSec, refreshExpiresInSec) {
 					this.accessExpiresAt = Date.now() + (accessExpiresInSec || 900) * 1000;
@@ -1348,27 +1364,33 @@
 						refreshExpiresAt: this.refreshExpiresAt
 					}));
 				}
-				// Làm mới access token trước khi hết hạn 60 giây (tối thiểu 5 giây)
+
+				// ---- Lịch làm mới: trước khi hết hạn 2 phút ----
 				scheduleRefresh() {
 					if (this.refreshTimer) clearTimeout(this.refreshTimer);
 					if (!this.refreshToken) return;
-					const delay = Math.max(5000, this.accessExpiresAt - Date.now() - 60000);
+					const delay = Math.max(5000, this.accessExpiresAt - Date.now() - 120000);
 					this.refreshTimer = setTimeout(() => this.refreshQuietly(), delay);
 				}
 				needsRefresh() {
-					return !this.accessToken || Date.now() > this.accessExpiresAt - 30000;
+					return !this.accessToken || Date.now() > this.accessExpiresAt - 60000;
 				}
 				isInvalid(err) {
 					return !!(err && err.code === "SESSION_INVALID");
 				}
-				// Làm mới ngầm: chỉ đăng xuất khi server nói phiên không còn hợp lệ.
-				// Lỗi mạng hoặc hệ thống bận thì giữ phiên và thử lại sau 30 giây.
+				sessionError(message, code) {
+					const e = new Error(message);
+					e.code = code || "SESSION_INVALID";
+					return e;
+				}
+
+				// Chỉ đăng xuất khi server xác nhận phiên không còn. Lỗi mạng/BUSY thì thử lại sau 30 giây.
 				async refreshQuietly() {
 					try {
 						await this.refresh();
+						this.scheduleRefresh();
 					} catch (err) {
 						if (this.isInvalid(err)) {
-							this.clear();
 							openLoginModal();
 						} else {
 							if (this.refreshTimer) clearTimeout(this.refreshTimer);
@@ -1376,6 +1398,7 @@
 						}
 					}
 				}
+
 				async create(googleIdToken) {
 					const res = await fetch(this.apiUrl, {
 						method: "POST",
@@ -1391,36 +1414,55 @@
 					this.scheduleRefresh();
 					return json;
 				}
-				refresh() {
+
+				// Mọi lần làm mới đi qua một khóa chung giữa các tab (Web Locks), để chỉ một tab gọi server tại một thời điểm.
+				// force = true khi server vừa báo TOKEN_EXPIRED: bỏ qua việc kiểm tra "token còn hạn" và hỏi server.
+				refresh(force = false) {
 					if (this.refreshPromise) return this.refreshPromise;
-					if (!this.refreshToken) {
-						const e = new Error("Không có refresh token.");
-						e.code = "SESSION_INVALID";
-						return Promise.reject(e);
-					}
-					this.refreshPromise = (async () => {
-						const res = await fetch(this.apiUrl, {
-							method: "POST",
-							headers: { "Content-Type": "text/plain;charset=utf-8" },
-							body: JSON.stringify({ action: "refreshSession", refreshToken: this.refreshToken })
-						});
-						const json = await res.json();
-						if (!json.success) {
-							const err = new Error(json.error || "Làm mới phiên thất bại.");
-							err.code = json.code || "REFRESH_FAILED";
-							if (err.code === "SESSION_INVALID") this.clear();
-							throw err;
-						}
-						this.accessToken = json.accessToken;
-						this.refreshToken = json.refreshToken;
-						this.user = json.user;
-						this.saveToStorage(json.accessExpiresIn, json.refreshExpiresIn);
-						this.scheduleRefresh();
-						return json;
-					})().finally(() => { this.refreshPromise = null; });
+					const run = () => this.doRefresh(force);
+					const locks = (typeof navigator !== "undefined") ? navigator.locks : null;
+					this.refreshPromise = (locks && locks.request
+						? locks.request("thpt-session-refresh", run)
+						: run()
+					).finally(() => { this.refreshPromise = null; });
 					return this.refreshPromise;
 				}
+
+				async doRefresh(force) {
+					// Đọc token mới nhất trước khi gọi server: tab khác có thể đã làm mới trong lúc chờ khóa.
+					this.syncFromStorage();
+					if (!this.refreshToken) throw this.sessionError("Không có refresh token.", "SESSION_INVALID");
+					if (!force && !this.needsRefresh()) return { skipped: true };
+
+					const sent = this.refreshToken;
+					const res = await fetch(this.apiUrl, {
+						method: "POST",
+						headers: { "Content-Type": "text/plain;charset=utf-8" },
+						body: JSON.stringify({ action: "refreshSession", refreshToken: sent })
+					});
+					const json = await res.json();
+
+					if (!json.success) {
+						// Nếu bộ nhớ chung đã có phiên mới hơn (ví dụ tab khác vừa đăng nhập), dùng phiên đó.
+						if (this.syncFromStorage()) return { skipped: true };
+
+						let code = json.code || "REFRESH_FAILED";
+						if (code === "ROTATED") code = "SESSION_INVALID";  // không còn token mới để dùng
+						const err = new Error(json.error || "Làm mới phiên thất bại.");
+						err.code = code;
+						if (code === "SESSION_INVALID") this.clear();
+						throw err;
+					}
+
+					this.accessToken = json.accessToken;
+					this.refreshToken = json.refreshToken;
+					this.user = json.user;
+					this.saveToStorage(json.accessExpiresIn, json.refreshExpiresIn);
+					return json;
+				}
+
 				async logout() {
+					this.syncFromStorage();   // thu hồi bằng token mới nhất, không phải token cũ trong bộ nhớ
 					if (this.refreshTimer) clearTimeout(this.refreshTimer);
 					if (this.refreshToken) {
 						try {
@@ -1433,16 +1475,24 @@
 					}
 					this.clear();
 				}
+
+				// Xóa phiên trong bộ nhớ của tab này và trong bộ nhớ chung, đồng thời xóa dữ liệu đã cache.
 				clear() {
+					this.clearMemory();
+					try { localStorage.removeItem(CONFIG.STORAGE_KEY); } catch (e) {}
+					clearDataCache();
+				}
+				// Chỉ xóa trạng thái trong tab này (dùng khi tab khác đã xóa phiên).
+				clearMemory() {
 					if (this.refreshTimer) clearTimeout(this.refreshTimer);
 					this.accessToken = null;
 					this.refreshToken = null;
 					this.user = null;
 					this.accessExpiresAt = 0;
 					this.refreshExpiresAt = 0;
-					localStorage.removeItem(CONFIG.STORAGE_KEY);
 				}
 			}
+
 			const session = new SessionManager(CONFIG.API_URL);
 			const Store = {
 				data: {
@@ -1578,7 +1628,7 @@
 
 				if (json.code === "TOKEN_EXPIRED" && retry < 1) {
 					try {
-						await session.refresh();
+						await session.refresh(true);
 					} catch (err) {
 						if (session.isInvalid(err)) {
 							openLoginModal();
@@ -3711,6 +3761,25 @@
 					hideBootLoader();
 				}
 			}
+			// Đồng bộ phiên giữa các tab: tab khác đăng xuất/bị kick/đăng nhập lại thì tab này cập nhật theo.
+			window.addEventListener("storage", (e) => {
+				if (e.key !== CONFIG.STORAGE_KEY) return;
+				if (!e.newValue) {
+					if (session.accessToken) {
+						session.clearMemory();
+						openLoginModal();
+					}
+					return;
+				}
+				const before = session.user && session.user.code;
+				session.syncFromStorage();
+				if (before && session.user && session.user.code !== before) {
+					location.reload();   // đổi tài khoản ở tab khác: tải lại để tránh lẫn dữ liệu
+					return;
+				}
+				session.scheduleRefresh();
+			});
+
 			document.addEventListener("DOMContentLoaded", bootstrap);
 			// Tab bị đưa xuống nền thì bộ đếm thời gian bị trì hoãn: quay lại thì làm mới ngay nếu cần
 			document.addEventListener("visibilitychange", () => {

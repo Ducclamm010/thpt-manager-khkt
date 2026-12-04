@@ -74,9 +74,16 @@ function isoNow_() {
   return Utilities.formatDate(new Date(), 'GMT+7', "yyyy-MM-dd'T'HH:mm:ss");
 }
 
-function getOrCreateFolder_(name) {
-  const it = DriveApp.getFoldersByName(name);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
+function getOrCreateFolderBesideSheet_(folderName) {
+  const sheetId = CONFIG.SPREADSHEET_ID;
+  if (!sheetId) throw new Error('Thiếu SPREADSHEET_ID');
+
+  const sheetFile = DriveApp.getFileById(sheetId);
+  const parents = sheetFile.getParents();
+  const parentFolder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+
+  const it = parentFolder.getFoldersByName(folderName);
+  return it.hasNext() ? it.next() : parentFolder.createFolder(folderName);
 }
 
 function safeFileName_(name, maxLen) {

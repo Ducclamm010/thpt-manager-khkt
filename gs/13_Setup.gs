@@ -7,9 +7,12 @@ function setupAll() {
   if (!props.getProperty('CLIENT_ID')) {
     throw new Error('Chưa cấu hình CLIENT_ID. Vào Project Settings > Script Properties để thêm CLIENT_ID (cùng giá trị dùng khi build frontend).');
   }
+  if (!props.getProperty('SYSTEM_SPREADSHEET_ID')) {
+    throw new Error('Chưa cấu hình SYSTEM_SPREADSHEET_ID. Tạo một file Google Sheets trống (chỉ backend dùng), rồi dán ID vào Script Properties.');
+  }
   ensureSheet_(SHEETS.META, ['Key', 'Value']);
-  ensureSheet_(SHEETS.AUDIT, AUDIT_HEADERS_);
-  ensureSessionSheet_();
+  systemSheetOrCreate_(SHEETS.AUDIT, AUDIT_HEADERS_);   // AuditLog ở file hệ thống
+  ensureSessionSheet_();                                // Sessions ở file hệ thống
   installTriggers();
   Logger.log('✅ Setup xong. CLIENT_ID = ' + props.getProperty('CLIENT_ID'));
 }
@@ -32,8 +35,10 @@ function installTriggers() {
   ScriptApp.newTrigger('backupDaily_')
     .timeBased().atHour(0).nearMinute(5).everyDays(1).create();
 
-  ScriptApp.newTrigger('scheduledMaintenanceWindow')
+  if (CONFIG.MAINTENANCE_ENABLED) {
+    ScriptApp.newTrigger('scheduledMaintenanceWindow')
     .timeBased().atHour(0).nearMinute(0).everyDays(1).create();
+  }
 
   ScriptApp.newTrigger('cleanupExpiredSessions_')
     .timeBased().atHour(2).nearMinute(0).everyDays(1).create();

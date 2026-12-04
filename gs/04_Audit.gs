@@ -1,6 +1,6 @@
 function appendAudit_(identity, action, targetSheet, targetKey, before, after, requestId, version) {
   try {
-    const sh = getSheetOrCreate_(SHEETS.AUDIT, AUDIT_HEADERS_);
+    const sh = systemSheetOrCreate_(SHEETS.AUDIT, AUDIT_HEADERS_);   // AuditLog nằm ở file hệ thống
     sh.appendRow([
       new Date(),
       identity.email, identity.code, identity.name,
@@ -58,7 +58,7 @@ function buildAuditInfo_(action, data, result) {
 }
 
 function getAuditHistory_(identity, filters) {
-  const rows = sheetRows_(SHEETS.AUDIT);
+  const rows = systemRows_(SHEETS.AUDIT);
   if (rows.length < 2) return [];
   const from = filters && filters.fromDate ? parseApiDate_(filters.fromDate) : null;
   const to   = filters && filters.toDate   ? parseApiDate_(filters.toDate)   : null;
