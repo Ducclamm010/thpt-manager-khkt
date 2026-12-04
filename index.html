@@ -1852,11 +1852,11 @@
 			}
 
 			// Các thao tác nền không hiện thanh thông báo (kiểm tra đồng bộ định kỳ)
-			const SILENT_ACTIONS = new Set(["getChanges"]);
+			const SILENT_ACTIONS = new Set(["getChanges", "getUpdates"]);
 
 // Thao tác đọc: không cần chống trùng. Thao tác ghi: giữ cùng requestId cho lần gửi lại
 			// của cùng một thao tác (ví dụ bấm lại sau khi timeout), để server trả kết quả cũ thay vì ghi trùng.
-			const CLIENT_READ_ACTIONS = new Set(["getInitialData", "getData", "getChanges", "getDomains", "getStudentViolations", "getDiscipline", "getActionPlan", "getActionPlanFile", "LayLichDayTheoNgay", "getSubstituteSuggestions", "GoiYDayBu", "downloadKpiEvidence", "getAuditHistory"]);
+			const CLIENT_READ_ACTIONS = new Set(["getInitialData", "getData", "getChanges", "getUpdates", "getDomains", "getStudentViolations", "getDiscipline", "getActionPlan", "getActionPlanFile", "LayLichDayTheoNgay", "getSubstituteSuggestions", "GoiYDayBu", "downloadKpiEvidence", "getAuditHistory"]);
 			const pendingWriteIds = new Map();
 			function writeRequest(action, payload) {
 				const key = action + "|" + JSON.stringify(payload || {});
@@ -2035,22 +2035,14 @@
 
 			// Chạy một lượt đồng bộ. Trả về true nếu có dữ liệu thay đổi.
 			async function runSync() {
-				if (Store.version == null) {
-					// Chưa có phiên bản nào: tải toàn bộ. Server đọc version trước khi đọc dữ liệu nên an toàn.
-					const full = await apiRequest("getDomains", { domains: ALL_SYNC_DOMAINS });
-					applyDomainPayload(full);
-					Store.version = full.version;
-					return true;
-				}
-				const ch = await apiRequest("getChanges", { v: Store.version });
-				if (!ch.domains || ch.domains.length === 0) {
-					Store.version = ch.version;
+				// Một lượt gọi: server trả về phiên bản mới và đúng các nhóm dữ liệu đã thay đổi (hoặc toàn bộ nếu chưa có phiên bản)
+				const up = await apiRequest("getUpdates", { v: Store.version });
+				if (!up.domains || up.domains.length === 0) {
+					Store.version = up.version;
 					return false;
 				}
-				const part = await apiRequest("getDomains", { domains: ch.domains });
-				applyDomainPayload(part);
-				// Dùng ch.version (không dùng part.version): nhóm không tải lại có thể đã đổi sau ch.version.
-				Store.version = ch.version;
+				applyDomainPayload(up);
+				Store.version = up.version;
 				return true;
 			}
 
