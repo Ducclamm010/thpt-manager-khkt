@@ -524,6 +524,7 @@
 						<div class="p-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
 							<div class="flex items-center gap-2">
 								<span>Hiển thị mỗi trang:</span>
+								<label class="inline-flex items-center gap-1.5 text-xs text-slate-600 font-medium cursor-pointer select-none"><input type="checkbox" id="bgh-catalog-show-full" onchange="Store.bghCatalogShowFull = this.checked; renderBghCatalog();" class="rounded border-slate-300"> Hiện cả việc đã đủ người</label>
 								<select id="bgh-catalog-page-size" onchange="changeBghCatalogPageSize(this.value)" class="border border-slate-300 rounded px-2.5 py-1 bg-white focus:outline-none">
 									<option value="5">5 việc</option>
 									<option value="10" selected>10 việc</option>
@@ -2473,7 +2474,8 @@
 					if (!regsByTask[r.taskId]) regsByTask[r.taskId] = [];
 					regsByTask[r.taskId].push(r);
 				});
-				const tasks = Store.data.tasks.slice().sort((a, b) => {
+				// Danh mục này chỉ để giao việc: mặc định chỉ hiện việc còn cần người. Ô "Hiện cả việc đã đủ người" để sửa/xóa việc cũ.
+				const tasks = Store.data.tasks.filter(t => Store.bghCatalogShowFull || t.status === "Còn việc").slice().sort((a, b) => {
 					const aDone = (regsByTask[a.id] || []).filter(r => r.level === "Đã xong").length;
 					const bDone = (regsByTask[b.id] || []).filter(r => r.level === "Đã xong").length;
 					return aDone - bDone;
