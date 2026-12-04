@@ -187,10 +187,10 @@
 						<div id="google-signin-btn"></div>
 					</div>
 					<div class="border-t border-slate-100 pt-4 space-y-3 text-left">
-						<p class="text-xs text-center text-slate-500">Dùng thử không cần Google: <b class="text-slate-700">tài khoản demo</b> (làm việc như tài khoản thường, có nhãn DEMO)</p>
+						<p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center">Hoặc trải nghiệm nhanh (không cần Google)</p>
 						<div id="demo-login-form" class="space-y-2">
-							<button type="button" id="demo-login-demo1" onclick="handleDemoLogin('demo1')" class="demo-login-btn w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-bold transition">🧪 Demo Ban giám hiệu</button>
-							<button type="button" id="demo-login-demo2" onclick="handleDemoLogin('demo2')" class="demo-login-btn w-full py-2.5 rounded-xl bg-slate-600 hover:bg-slate-700 text-white text-sm font-bold transition">🧪 Demo giáo viên</button>
+							<button type="button" id="demo-login-demo1" onclick="handleDemoLogin('demo1')" class="demo-login-btn w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-bold transition">👑 Demo Ban Giám Hiệu</button>
+							<button type="button" id="demo-login-demo2" onclick="handleDemoLogin('demo2')" class="demo-login-btn w-full py-2.5 rounded-xl bg-slate-600 hover:bg-slate-700 text-white text-sm font-bold transition">👨‍🏫 Demo Giáo Viên</button>
 						</div>
 						<p id="demo-login-msg" class="hidden text-xs text-rose-600 font-semibold text-center"></p>
 					</div>
@@ -3453,17 +3453,21 @@
 					btns.forEach(b => b.disabled = false);
 				}
 			}
-			async function logout() {
-				if (!(await askConfirm("Bạn chắc chắn muốn đăng xuất?", { okText: "Đăng xuất", danger: true }))) return;
-				SyncUI.start("Đang đăng xuất và đồng bộ phiên...");
-				try {
-					await session.logout();
-				} finally {
-					SyncUI.end();
-				}
+			// Đăng xuất tức thì: xóa trạng thái trên máy ngay, thu hồi phiên trên server ở nền
+			function logout() {
+				session.syncFromStorage();
+				const rt = session.refreshToken;
+				session.clear();
 				resetClientState();
-					goToHome();
-					showAuthGate("Bạn đã đăng xuất. Vui lòng đăng nhập lại để sử dụng hệ thống.");
+				goToHome();
+				showAuthGate("Bạn đã đăng xuất. Vui lòng đăng nhập lại để sử dụng hệ thống.");
+				if (rt) {
+					fetch(session.apiUrl, {
+						method: "POST",
+						headers: { "Content-Type": "text/plain;charset=utf-8" },
+						body: JSON.stringify({ action: "revokeSession", refreshToken: rt })
+					}).catch(() => {});
+				}
 			}
 
 			function openInExternalBrowser() {
