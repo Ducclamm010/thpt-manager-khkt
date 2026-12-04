@@ -40,7 +40,7 @@ const CONFIG = {
   ],
   // File hệ thống: chỉ giữ AuditLog. Sessions luôn bị làm trắng trong bản copy.
   BACKUP_KEEP_SYSTEM_SHEETS: [SHEETS.AUDIT],
-  AUTH_CACHE_TTL: 600,
+  AUTH_CACHE_TTL: 60,
   IDEMPOTENCY_TTL: 21600,
   LOCK_TIMEOUT_MS: 15000,
   MAX_FILE_BYTES: 10 * 1024 * 1024,
@@ -87,8 +87,8 @@ const PERMISSIONS = {
 };
 
 const ACTION_PERMS_ = {
-  getInitialData: PERMISSIONS.KPI_READ_SELF,
-  getData: PERMISSIONS.KPI_READ_SELF,
+  getInitialData: 'public',
+  getData: 'public',
   submitEvidence: PERMISSIONS.KPI_REGISTER,
   submitProof: PERMISSIONS.KPI_REGISTER,
   gradeKPI: PERMISSIONS.KPI_MANAGE,
@@ -116,7 +116,7 @@ const ACTION_PERMS_ = {
   GoiYDayBu: PERMISSIONS.LEAVE_ASSIGN,
   getAuditHistory: PERMISSIONS.KPI_READ_ALL,
   getChanges: 'public',
-  getDomains: PERMISSIONS.KPI_READ_SELF,
+  getDomains: 'public',
   createSession: 'public',
   refreshSession: 'public',
   revokeSession: 'public',
@@ -128,6 +128,8 @@ const AUDIT_HEADERS_ = [
 ];
 
 const META_VERSION_KEY = 'GLOBAL_VERSION';
+// Các thao tác này tự kiểm tra trùng/chỉ tiêu trong lock, nên không cần chặn vì người khác vừa ghi.
+const NO_VERSION_CHECK_ = new Set(['registerTask', 'registerKPI', 'createLeaveRequest', 'saveViolation', 'saveDiscipline', 'submitProof', 'submitEvidence']);
 const META_MAINT_KEY = 'MAINTENANCE_WRITE';
 
 
@@ -680,6 +682,10 @@ function pruneOldBackups_(folder, prefix) {
 // ===================== 06_Router.gs =====================
 function doGet(e) {
   const params = (e && e.parameter) ? e.parameter : {};
+  // Token không được đưa lên URL (URL bị ghi vào log). Client luôn dùng POST.
+  if (params.accessToken || params.refreshToken || params.idToken) {
+    return jsonResponse_({ success: false, error: 'Không gửi token qua đường dẫn. Dùng POST.' });
+  }
   const data = Object.assign({}, params, { action: params.action || 'getInitialData' });
   if (!READ_ACTIONS_.has(data.action)) {
     return jsonResponse_({ success: false, error: 'Các thao tác ghi dữ liệu phải sử dụng POST.' });
@@ -766,7 +772,7 @@ function runWriteWithLock_(identity, action, data, requestId, start) {
     const idemHit = checkIdempotency_(identity.code, data.requestId);
     if (idemHit) return jsonResponse_(idemHit);
 
-    const vCheck = checkVersion_(data.baseVersion);
+    const vCheck = NO_VERSION_CHECK_.has(action) ? { ok: true } : checkVersion_(data.baseVersion);
     if (!vCheck.ok) {
       return jsonResponse_({
         success: false, code: 'VERSION_CONFLICT',
@@ -914,6 +920,9 @@ function gradeTask(maGV, maViec, score) {
 
   for (let i = 1; i < rawData.length; i++) {
     if (upper_(rawData[i][0]) === targetTask && upper_(rawData[i][1]) === targetTeacher) {
+      if (text_(rawData[i][3]) !== STATUS.KPI_WAIT) {
+        return { success: false, error: 'Chỉ chấm được việc đang ở trạng thái "Chờ nghiệm thu" (GV phải nộp minh chứng trước).' };
+      }
       const baseScore = Number(rawData[i][4]) || 0;
       if (numericScore > baseScore) {
         return { success: false, error: 'Điểm chấm không được vượt quá điểm KPI định mức.' };
@@ -1165,7 +1174,13 @@ function deleteTask_(maViec) {
   if (sheetData && sheetData.getLastRow() >= 2) {
     const rawData = sheetData.getDataRange().getValues();
     for (let j = rawData.length - 1; j >= 1; j--) {
-      if (upper_(rawData[j][0]) === id) sheetData.deleteRow(j + 1);
+      if (upper_(rawData[j][0]) !== id) continue;
+      const evidence = text_(rawData[j][6]);
+      if (evidence.startsWith('FILE:')) {
+        const fileId = evidence.slice(5).split('|')[0];
+        if (fileId) { try { DriveApp.getFileById(fileId).setTrashed(true); } catch (e) {} }
+      }
+      sheetData.deleteRow(j + 1);
     }
   }
   SpreadsheetApp.flush();
@@ -1343,6 +1358,22 @@ function createLeaveRequest_(identity, ticket) {
     const leaveDate = parseApiDate_(p.leaveDate || p.rawDate);
     if (!leaveDate) throw new Error('Ngày nghỉ không hợp lệ: ' + text_(p.leaveDate));
     return { p: p, dateFormatted: formatSheetDate_(leaveDate) };
+  });
+
+  const existing = sheet.getLastRow() > 1 ? sheet.getDataRange().getValues().slice(1) : [];
+  const seenSlots = {};
+  prepared.forEach(({ p, dateFormatted }) => {
+    const dayKey = dayKeyFromValue_(dateFormatted);
+    const periodNum = Number(p.periodTKB) || 1;
+    const slot = dayKey + '|' + periodNum;
+    if (seenSlots[slot]) throw new Error('Một đơn không được xin nghỉ trùng tiết ' + periodNum + ' ngày ' + dateFormatted + '.');
+    seenSlots[slot] = true;
+    const dup = existing.some(r =>
+      upper_(r[1]) === upper_(identity.code) &&
+      upper_(r[17]) !== 'REJECTED' &&
+      dayKeyFromValue_(r[8]) === dayKey &&
+      Number(r[11]) === periodNum);
+    if (dup) throw new Error('Bạn đã có đơn nghỉ tiết ' + periodNum + ' ngày ' + dateFormatted + '.');
   });
 
   const lastRow = sheet.getLastRow();
@@ -2632,7 +2663,10 @@ function validateAccessToken_(accessToken) {
   try { entry = JSON.parse(raw); } catch (e) { return null; }
   if (!entry || !entry.sid || entry.exp < Date.now()) return null;
   if (!cache.get(keyLive_(entry.sid))) return null;
-  return entry.identity;
+  // Đọc lại Nhân sự mỗi lần: đổi chức vụ/xóa khỏi danh sách có hiệu lực ngay, không chờ hết token.
+  const staff = findStaffByEmail_(entry.identity.email);
+  if (!staff) return null;
+  return buildIdentityFromStaff_(staff, entry.identity.email, entry.identity.name);
 }
 
 function migrateSystemFileV2() {

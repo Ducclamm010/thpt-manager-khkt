@@ -13,7 +13,7 @@ const MAPPING = {
   '6':  process.env.SCHOOL_DESC     || 'Hệ thống số hóa toàn diện: Quản lý nhiệm vụ; đăng ký nghỉ và theo dõi lịch dạy thay, dạy bù; nề nếp học sinh; kế hoạch hoạt động giáo dục nhà trường.',
   '7':  process.env.SCHOOL_LOCATION || '📍 Tỉnh Y',
   '8':  process.env.SCHOOL_YEAR     || '🎓 Năm học hiện hành',
-  '9':  process.env.API_URL          || 'https://script.google.com/macros/s/AKfycbzRHcGQAhZ0_v3LWdQ5pIVha9aKfZ7pEdnOmtQeETlNdSkJJ0fvftxKrXryIXPhQ1ES/exec',
+  '9':  process.env.API_URL          || 'https://script.google.com/macros/s/AKfycbyAea-MFQZaJMAU_1wa4waHPrF0tgN1iCZJ7WUJKtV_UVCtw47YxV-Gu1pLTs8xlxNJ/exec',
   '10': CLIENT_ID
 };
 
@@ -36,10 +36,16 @@ const OUT_DIR = 'public';
 let html = fs.readFileSync(SRC, 'utf8');
 
 const keys = Object.keys(MAPPING).sort((a, b) => b.length - a.length);
+// Placeholder dạng {{N}} (không đụng vào quantifier regex như \d{4} trong JS).
 for (const key of keys) {
   const raw = String(MAPPING[key]);
   const safe = HTML_KEYS.has(key) ? escHtml(raw) : escJs(raw);
-  html = html.split(`{${key}}`).join(safe);
+  html = html.split(`{{${key}}}`).join(safe);
+}
+const leftover = html.match(/\{\{\d+\}\}/g);
+if (leftover) {
+  console.error('❌ Còn placeholder chưa thay: ' + [...new Set(leftover)].join(', '));
+  process.exit(1);
 }
 
 if (!fs.existsSync(OUT_DIR)) fs.mkdirSync(OUT_DIR, { recursive: true });
