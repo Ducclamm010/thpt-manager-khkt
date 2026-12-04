@@ -3,7 +3,7 @@ const path = require('path');
 
 // CLIENT_ID bắt buộc và phải khớp với CLIENT_ID trong Script Properties của Apps Script.
 // Không dùng giá trị mặc định: một giá trị sai sẽ làm mọi lần đăng nhập thất bại.
-const CLIENT_ID = "https://script.google.com/macros/s/AKfycbxHFXBhp-PeTGsTRAEWJkkcuAAsI57zz7oInB8IuzFU9Cn4qqaC9i8dNFRdUvQectFd/exec"
+const CLIENT_ID = "823837199328-abdc9isi91meo9oudg3d4emfoqcaea8k.apps.googleusercontent.com"
 const MAPPING = {
   '1':  process.env.TITLE           || 'Cổng Thông Tin & Quản Lý Toàn Diện - THPT X',
   '2':  process.env.APP_TITLE       || 'CỔNG THÔNG TIN & ĐIỀU HÀNH',
