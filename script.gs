@@ -1,5 +1,3 @@
-// Code.gs — gộp từ 15 file gs (00 → 14) theo thứ tự cũ. Nội dung không đổi, chỉ nối lại.
-
 // ===================== 00_Config.gs =====================
 function getEnv_(key, fallback) {
   const val = PropertiesService.getScriptProperties().getProperty(key);
@@ -7,32 +5,6 @@ function getEnv_(key, fallback) {
     ? String(val).trim()
     : (fallback || '');
 }
-
-const CONFIG = {
-  get SPREADSHEET_ID() { return getEnv_('SPREADSHEET_ID'); },
-  get CLIENT_ID()      { return getEnv_('CLIENT_ID'); },
-  // File HỆ THỐNG: chỉ backend truy cập. Chứa Sessions (băm token) và AuditLog. Không chứa dữ liệu nghiệp vụ.
-  get SYSTEM_SPREADSHEET_ID() { return getEnv_('SYSTEM_SPREADSHEET_ID'); },
-  SNAPSHOT_FOLDER: 'System_Snapshots',
-  BACKUP_FOLDER: 'System_Backups',
-  BACKUP_KEEP_DAYS: 7,
-  BACKUP_MIN_KEEP: 3,
-  // Chỉ các sheet này giữ dữ liệu trong bản backup. Mọi sheet khác (AuditLog, Sessions...) bị làm trắng trong bản copy.
-  BACKUP_KEEP_SHEETS: ['Nhân sự', 'HS', 'dataHS', 'LichNghi', 'kho KPI', 'data', 'KeHoach', 'TKB', 'NeNep', 'Meta'],
-  // File hệ thống: chỉ giữ AuditLog. Sessions luôn bị làm trắng trong bản copy.
-  BACKUP_KEEP_SYSTEM_SHEETS: ['AuditLog'],
-  AUTH_CACHE_TTL: 600,
-  LOCK_TIMEOUT_MS: 15000,
-  MAX_FILE_BYTES: 10 * 1024 * 1024,
-  MAINTENANCE_ENABLED: false,
-};
-
-const READ_ACTIONS_ = new Set([
-  'getInitialData', 'getData', 'getStudentViolations', 'getDiscipline',
-  'getActionPlan', 'getActionPlanFile', 'LayLichDayTheoNgay',
-  'getSubstituteSuggestions', 'GoiYDayBu', 'downloadKpiEvidence',
-  'getAuditHistory'
-]);
 
 const SHEETS = {
   STAFF: 'Nhân sự',
@@ -47,6 +19,40 @@ const SHEETS = {
   AUDIT: 'AuditLog',
   META: 'Meta',
 };
+
+const CONFIG = {
+  get SPREADSHEET_ID() { return getEnv_('SPREADSHEET_ID'); },
+  get CLIENT_ID() { return getEnv_('CLIENT_ID'); },
+  // File HỆ THỐNG: chỉ backend truy cập. Chứa Sessions (băm token) và AuditLog. Không chứa dữ liệu nghiệp vụ.
+  get SYSTEM_SPREADSHEET_ID() { return getEnv_('SYSTEM_SPREADSHEET_ID'); },
+  SNAPSHOT_FOLDER: 'System_Snapshots',
+  BACKUP_FOLDER: 'System_Backups',
+  EVIDENCE_FOLDER: 'Minh_Chung_KPI',
+  PLAN_MONTH_FOLDER: 'KH THANG',
+  PLAN_WEEK_FOLDER: 'KH TUAN',
+  BACKUP_KEEP_DAYS: 7,
+  BACKUP_MIN_KEEP: 3,
+  // Chỉ các sheet này giữ dữ liệu trong bản backup. Mọi sheet khác (AuditLog, Sessions...) bị làm trắng trong bản copy.
+  BACKUP_KEEP_SHEETS: [
+    SHEETS.STAFF, SHEETS.STUDENTS, SHEETS.VIOLATIONS, SHEETS.LEAVE,
+    SHEETS.KPI_WAREHOUSE, SHEETS.KPI_DATA, SHEETS.PLAN, SHEETS.TKB,
+    SHEETS.DISCIPLINE, SHEETS.META
+  ],
+  // File hệ thống: chỉ giữ AuditLog. Sessions luôn bị làm trắng trong bản copy.
+  BACKUP_KEEP_SYSTEM_SHEETS: [SHEETS.AUDIT],
+  AUTH_CACHE_TTL: 600,
+  IDEMPOTENCY_TTL: 21600,
+  LOCK_TIMEOUT_MS: 15000,
+  MAX_FILE_BYTES: 10 * 1024 * 1024,
+  MAINTENANCE_ENABLED: false,
+};
+
+const READ_ACTIONS_ = new Set([
+  'getInitialData', 'getData', 'getStudentViolations', 'getDiscipline',
+  'getActionPlan', 'getActionPlanFile', 'LayLichDayTheoNgay',
+  'getSubstituteSuggestions', 'GoiYDayBu', 'downloadKpiEvidence',
+  'getAuditHistory'
+]);
 
 const STATUS = {
   KPI_DOING: 'Đang thực hiện',
@@ -134,9 +140,9 @@ function getSS_() {
   return cachedSS_;
 }
 
-function text_(v)  { return String(v === null || v === undefined ? '' : v).trim(); }
+function text_(v) { return String(v === null || v === undefined ? '' : v).trim(); }
 function upper_(v) { return text_(v).toUpperCase(); }
-function num_(v)   { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+function num_(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 
 function jsonResponse_(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload))
@@ -149,19 +155,48 @@ function fail_(msg, code) {
 }
 
 function sheet_(name) { return getSS_().getSheetByName(name); }
+function kpiWarehouseSheet_() { return sheet_(SHEETS.KPI_WAREHOUSE) || sheet_('kho KPI'); }
 
 function sheetRows_(sheetName) {
   const sh = sheet_(sheetName);
   return sh && sh.getLastRow() > 0 ? sh.getDataRange().getValues() : [];
 }
 
-function getSheetOrCreate_(name, headers) {
-  let sh = getSS_().getSheetByName(name);
+function getOrCreateSheetInSS_(ss, name, headers) {
+  let sh = ss.getSheetByName(name);
   if (!sh) {
-    sh = getSS_().insertSheet(name);
-    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh = ss.insertSheet(name);
+    if (headers && headers.length) {
+      sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    }
   }
   return sh;
+}
+
+function getSheetOrCreate_(name, headers) {
+  return getOrCreateSheetInSS_(getSS_(), name, headers);
+}
+
+function getMetaValue_(key, fallback) {
+  const sh = getSheetOrCreate_(SHEETS.META, ['Key', 'Value']);
+  const rows = sh.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (text_(rows[i][0]) === key) return rows[i][1];
+  }
+  if (fallback !== undefined) sh.appendRow([key, fallback]);
+  return fallback;
+}
+
+function setMetaValue_(key, value) {
+  const sh = getSheetOrCreate_(SHEETS.META, ['Key', 'Value']);
+  const rows = sh.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (text_(rows[i][0]) === key) {
+      sh.getRange(i + 1, 2).setValue(value);
+      return;
+    }
+  }
+  sh.appendRow([key, value]);
 }
 
 function formatSheetDate_(value) {
@@ -217,10 +252,7 @@ function safeFileName_(name, maxLen) {
   return clean.slice(0, maxLen || 120) || 'file';
 }
 
-
 // ---------- Ngày & múi giờ ----------
-// Mọi so sánh ngày dùng khóa chuỗi 'yyyy-MM-dd' tính theo múi giờ của bảng tính,
-// nên không phụ thuộc múi giờ của script hay trình duyệt.
 function sheetTz_() {
   try {
     return getSS_().getSpreadsheetTimeZone() || Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
@@ -237,7 +269,6 @@ function dayKeyFromParts_(y, m, d) {
   return y + '-' + pad2_(m) + '-' + pad2_(d);
 }
 
-// Nhận Date, 'yyyy-mm-dd' (có hoặc không kèm giờ), 'd/m/yyyy' hoặc 'dd/mm/yyyy'. Trả '' nếu không đọc được.
 function dayKeyFromValue_(v) {
   if (v instanceof Date) {
     return isNaN(v.getTime()) ? '' : Utilities.formatDate(v, sheetTz_(), 'yyyy-MM-dd');
@@ -256,56 +287,85 @@ function dayKeyToDisplay_(key) {
   return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
 }
 
-// Thời điểm 00:00 của ngày theo múi giờ bảng tính, để ghi vào sheet mà đọc lại vẫn đúng ngày.
 function zonedMidnightFromKey_(key) {
   const m = String(key || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return null;
   const guess = Date.UTC(+m[1], +m[2] - 1, +m[3]);
-  const offStr = Utilities.formatDate(new Date(guess), sheetTz_(), 'Z'); // ví dụ +0700
+  const offStr = Utilities.formatDate(new Date(guess), sheetTz_(), 'Z');
   const sign = offStr.charAt(0) === '-' ? -1 : 1;
   const offMs = sign * (Number(offStr.substr(1, 2)) * 60 + Number(offStr.substr(3, 2))) * 60000;
   return new Date(guess - offMs);
 }
 
-// ---------- Bảo mật ----------
-function sha256Hex_(text) {
-  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(text), Utilities.Charset.UTF_8);
+// ---------- Bảo mật & chuẩn hóa chuỗi ----------
+function sha256Hex_(value) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(value), Utilities.Charset.UTF_8);
   return bytes.map(b => (b < 0 ? b + 256 : b).toString(16).padStart(2, '0')).join('');
 }
 
-// Bỏ ký tự điều khiển (giữ xuống dòng), cắt độ dài tối đa.
 function sanitizeText_(v, maxLen) {
   return text_(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').slice(0, maxLen || 2000);
 }
 
+function isBghPosition_(pos) {
+  return /BGH|HIỆU TRƯỞNG|PHT|PHÓ HIỆU TRƯỞNG/.test(upper_(pos));
+}
+
+function isTtcmPosition_(pos) {
+  const u = upper_(pos);
+  return /TTCM|TỔ TRƯỞNG/.test(u) || u === 'TT';
+}
+
+function isNvPosition_(pos) {
+  return /^NV$|NHÂN VIÊN/.test(upper_(pos));
+}
+
+function normalizeSubjectKey_(sub) {
+  const s = text_(sub).toLowerCase();
+  if (!s) return '';
+  if (['lí', 'lý', 'vật lý', 'vật lí'].includes(s)) return 'ly';
+  if (['toán', 'toán học'].includes(s)) return 'toan';
+  if (['ngữ văn', 'văn'].includes(s)) return 'van';
+  if (['tiếng anh', 'anh', 'ngoại ngữ'].includes(s)) return 'anh';
+  if (['hóa', 'hoá', 'hóa học'].includes(s)) return 'hoa';
+  if (['sinh', 'sinh học'].includes(s)) return 'sinh';
+  if (['sử', 'lịch sử'].includes(s)) return 'su';
+  if (['địa', 'địa lí', 'địa lý'].includes(s)) return 'dia';
+  return s;
+}
+
+function normalizeClassKey_(name) {
+  return String(name || '').trim().toLowerCase().replace(/lớp/g, '').replace(/[^a-z0-9]/g, '');
+}
+
 
 // ===================== 02_Auth.gs =====================
-// Dựng identity + quyền từ một dòng sheet Nhân sự. Đây là nguồn duy nhất cho quyền
-// (dùng cho đăng nhập createSession và làm mới refreshSession).
 // Cột Nhân sự: [0]Mã GV, [1]Họ tên, [2]Email, [3]Môn, [4]Tổ, [5]Chức vụ, [6]Lớp chủ nhiệm
 function buildIdentityFromStaff_(staff, email, fallbackName) {
   const code = text_(staff[0]);
   const sourceRole = text_(staff[5]) || 'GV';
-  const role = sourceRole.toUpperCase();
-  const isBgh = /BGH|HIỆU TRƯỞNG|PHT|PHÓ HIỆU TRƯỞNG/.test(role);
-  const isTtcm = !isBgh && (/TTCM|TỔ TRƯỞNG/.test(role) || role === 'TT');
-  const isNv = !isBgh && !isTtcm && /^NV$|NHÂN VIÊN/.test(role);
+  const isBgh = isBghPosition_(sourceRole);
+  const isTtcm = !isBgh && isTtcmPosition_(sourceRole);
+  const isNv = !isBgh && !isTtcm && isNvPosition_(sourceRole);
   const homeroom = text_(staff[6]);
 
-  // Mọi người: xem kế hoạch, thiết bị. NV (nhân viên văn phòng) không phải GV nên không đăng ký KPI, không tạo đơn nghỉ.
   const permissions = [PERMISSIONS.PLAN_READ, PERMISSIONS.EQUIPMENT_READ, PERMISSIONS.EQUIPMENT_WRITE];
   if (!isNv) {
-    permissions.push(PERMISSIONS.KPI_READ_SELF, PERMISSIONS.KPI_REGISTER,
-      PERMISSIONS.LEAVE_READ, PERMISSIONS.LEAVE_CREATE);
+    permissions.push(
+      PERMISSIONS.KPI_READ_SELF, PERMISSIONS.KPI_REGISTER,
+      PERMISSIONS.LEAVE_READ, PERMISSIONS.LEAVE_CREATE
+    );
   }
   if (homeroom) permissions.push(PERMISSIONS.STUDENT_READ_CLASS, PERMISSIONS.STUDENT_WRITE_CLASS);
   if (isTtcm) permissions.push(PERMISSIONS.LEAVE_READ_DEPT, PERMISSIONS.LEAVE_ASSIGN);
-  if (isBgh) permissions.push(
-    PERMISSIONS.KPI_READ_ALL, PERMISSIONS.KPI_MANAGE,
-    PERMISSIONS.LEAVE_READ_ALL, PERMISSIONS.LEAVE_ASSIGN, PERMISSIONS.LEAVE_APPROVE,
-    PERMISSIONS.STUDENT_READ_ALL, PERMISSIONS.STUDENT_WRITE_ALL,
-    PERMISSIONS.PLAN_WRITE
-  );
+  if (isBgh) {
+    permissions.push(
+      PERMISSIONS.KPI_READ_ALL, PERMISSIONS.KPI_MANAGE,
+      PERMISSIONS.LEAVE_READ_ALL, PERMISSIONS.LEAVE_ASSIGN, PERMISSIONS.LEAVE_APPROVE,
+      PERMISSIONS.STUDENT_READ_ALL, PERMISSIONS.STUDENT_WRITE_ALL,
+      PERMISSIONS.PLAN_WRITE
+    );
+  }
 
   return {
     email: email,
@@ -363,14 +423,12 @@ function findStaffByEmail_(email) {
 
 function authorizeAction_(identity, action) {
   const permissions = identity.permissions || [];
-
-  const isBgh = permissions.includes('students.read.all') || identity.role === 'BGH';
+  const isBgh = permissions.includes(PERMISSIONS.STUDENT_READ_ALL) || identity.role === 'BGH';
   if (isBgh && ['getStudentViolations', 'saveViolation', 'getDiscipline', 'saveDiscipline'].includes(action)) {
     return;
   }
 
   const requiredPermission = ACTION_PERMS_[action];
-
   if (requiredPermission === 'public') return;
 
   if (!requiredPermission || permissions.indexOf(requiredPermission) === -1) {
@@ -385,27 +443,13 @@ function authorizeAction_(identity, action) {
 
 // ===================== 03_Versions.gs =====================
 function getGlobalVersion_() {
-  const sh = getSheetOrCreate_(SHEETS.META, ['Key', 'Value']);
-  const rows = sh.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (text_(rows[i][0]) === META_VERSION_KEY) return num_(rows[i][1]);
-  }
-  sh.appendRow([META_VERSION_KEY, 0]);
-  return 0;
+  return num_(getMetaValue_(META_VERSION_KEY, 0));
 }
 
 function bumpGlobalVersion_() {
-  const sh = getSheetOrCreate_(SHEETS.META, ['Key', 'Value']);
-  const rows = sh.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (text_(rows[i][0]) === META_VERSION_KEY) {
-      const next = num_(rows[i][1]) + 1;
-      sh.getRange(i + 1, 2).setValue(next);
-      return next;
-    }
-  }
-  sh.appendRow([META_VERSION_KEY, 1]);
-  return 1;
+  const next = getGlobalVersion_() + 1;
+  setMetaValue_(META_VERSION_KEY, next);
+  return next;
 }
 
 function checkVersion_(clientVersion) {
@@ -435,7 +479,7 @@ function saveIdempotency_(userCode, requestId, response) {
     CacheService.getScriptCache().put(
       getIdemKey_(userCode, requestId),
       JSON.stringify(response),
-      21600
+      CONFIG.IDEMPOTENCY_TTL
     );
   } catch (e) {
     console.warn('saveIdempotency_ failed:', e);
@@ -446,13 +490,13 @@ function saveIdempotency_(userCode, requestId, response) {
 // ===================== 04_Audit.gs =====================
 function appendAudit_(identity, action, targetSheet, targetKey, before, after, requestId, version) {
   try {
-    const sh = systemSheetOrCreate_(SHEETS.AUDIT, AUDIT_HEADERS_);   // AuditLog nằm ở file hệ thống
+    const sh = systemSheetOrCreate_(SHEETS.AUDIT, AUDIT_HEADERS_);
     sh.appendRow([
       new Date(),
       identity.email, identity.code, identity.name,
       action, targetSheet || '', targetKey || '',
       before ? JSON.stringify(before) : '',
-      after  ? JSON.stringify(after)  : '',
+      after ? JSON.stringify(after) : '',
       requestId || '', version || ''
     ]);
   } catch (e) {
@@ -463,41 +507,32 @@ function appendAudit_(identity, action, targetSheet, targetKey, before, after, r
 function buildAuditInfo_(action, data, result) {
   if (!result || !result.success) return null;
   const taskId = upper_(data.maViec || data.taskId);
-  const gvId   = upper_(data.maGV || data.teacherCode);
+  const gvId = upper_(data.maGV || data.teacherCode);
   switch (action) {
     case 'registerTask': case 'registerKPI':
-      return { sheet: SHEETS.KPI_DATA, key: taskId + '|' + gvId,
-               after: { taskId: taskId, teacherCode: gvId } };
+      return { sheet: SHEETS.KPI_DATA, key: taskId + '|' + gvId, after: { taskId: taskId, teacherCode: gvId } };
     case 'gradeTask': case 'gradeKPI':
-      return { sheet: SHEETS.KPI_DATA, key: taskId + '|' + gvId,
-               after: { score: data.finalScore ?? data.score } };
+      return { sheet: SHEETS.KPI_DATA, key: taskId + '|' + gvId, after: { score: data.finalScore ?? data.score } };
     case 'submitProof': case 'submitEvidence':
-      return { sheet: SHEETS.KPI_DATA, key: taskId + '|' + upper_(data.maGV),
-               after: { fileName: data.fileName || '', hasFile: !!data.fileData } };
+      return { sheet: SHEETS.KPI_DATA, key: taskId + '|' + upper_(data.maGV), after: { fileName: data.fileName || '', hasFile: !!data.fileData } };
     case 'createTask': case 'addNewTask':
-      return { sheet: SHEETS.KPI_WAREHOUSE, key: taskId,
-               after: { title: text_(data.tenViec || data.title), score: data.dinhMuc ?? data.score } };
+      return { sheet: SHEETS.KPI_WAREHOUSE, key: taskId, after: { title: text_(data.tenViec || data.title), score: data.dinhMuc ?? data.score } };
     case 'updateTask':
-      return { sheet: SHEETS.KPI_WAREHOUSE, key: taskId,
-               after: { title: text_(data.tenViec || data.title) } };
+      return { sheet: SHEETS.KPI_WAREHOUSE, key: taskId, after: { title: text_(data.tenViec || data.title) } };
     case 'deleteTask':
       return { sheet: SHEETS.KPI_WAREHOUSE, key: taskId, before: { id: taskId }, after: null };
     case 'bulkAssignTask':
-      return { sheet: SHEETS.KPI_DATA, key: taskId + '|bulk',
-               after: { count: (result.assignedList || []).length, isNowFull: result.isNowFull } };
+      return { sheet: SHEETS.KPI_DATA, key: taskId + '|bulk', after: { count: (result.assignedList || []).length, isNowFull: result.isNowFull } };
     case 'createLeaveRequest':
       return { sheet: SHEETS.LEAVE, key: text_(result.id), after: { id: result.id } };
     case 'updateLeaveStatus':
       return { sheet: SHEETS.LEAVE, key: text_(data.ticketId), after: { status: data.status } };
     case 'saveViolation':
-      return { sheet: SHEETS.VIOLATIONS, key: text_(data.maHS),
-               after: { date: data.ngay, errors: data.selectedErrors } };
+      return { sheet: SHEETS.VIOLATIONS, key: text_(data.maHS), after: { date: data.ngay, errors: data.selectedErrors } };
     case 'saveDiscipline':
-      return { sheet: SHEETS.DISCIPLINE, key: text_(data.class) + '|' + text_(data.student),
-               after: { points: data.points, content: text_(data.content).slice(0, 200) } };
+      return { sheet: SHEETS.DISCIPLINE, key: text_(data.class) + '|' + text_(data.student), after: { points: data.points, content: text_(data.content).slice(0, 200) } };
     case 'uploadActionPlan':
-      return { sheet: SHEETS.PLAN, key: text_(data.id),
-               after: { type: data.type, title: data.title } };
+      return { sheet: SHEETS.PLAN, key: text_(data.id), after: { type: data.type, title: data.title } };
     default:
       return null;
   }
@@ -507,7 +542,7 @@ function getAuditHistory_(identity, filters) {
   const rows = systemRows_(SHEETS.AUDIT);
   if (rows.length < 2) return [];
   const from = filters && filters.fromDate ? parseApiDate_(filters.fromDate) : null;
-  const to   = filters && filters.toDate   ? parseApiDate_(filters.toDate)   : null;
+  const to = filters && filters.toDate ? parseApiDate_(filters.toDate) : null;
   return rows.slice(1)
     .map(r => ({
       timestamp: r[0] instanceof Date
@@ -525,23 +560,9 @@ function getAuditHistory_(identity, filters) {
 
 
 // ===================== 05_Backup.gs =====================
-// 05_Backup.gs — backup v3: hai file (nghiệp vụ và hệ thống)
-//
-// Quy trình cho MỖI file:
-// 1. Tạo bản copy MỚI có timestamp. Không xóa bản cũ trước.
-// 2. Làm trắng TRONG BẢN COPY mọi sheet không được giữ. Sessions luôn bị làm trắng.
-//    Bản gốc không bị thay đổi.
-// 3. Kiểm tra bản copy. Nếu sai: làm trắng rồi bỏ vào thùng rác, giữ nguyên các bản cũ.
-// 4. Chỉ sau khi bản mới đạt mới dọn bản cũ CÙNG LOẠI, và luôn giữ tối thiểu CONFIG.BACKUP_MIN_KEEP bản.
-//
-// Chung: kiểm tra thư mục backup không được chia sẻ công khai (một lần). Giữ ScriptLock suốt quá trình.
-// Một file lỗi không chặn file kia. Nếu có lỗi, cuối cùng ném lỗi để trigger báo thất bại.
-//
-// Tiền tố: 'Backup_' (file nghiệp vụ), 'BackupSys_' (file hệ thống). Hai tiền tố không trùng nhau.
-
 const BACKUP_TARGETS_ = [
-  { label: 'nghiệp vụ', prefix: 'Backup_',    fileId: () => CONFIG.SPREADSHEET_ID,        keep: () => CONFIG.BACKUP_KEEP_SHEETS },
-  { label: 'hệ thống',  prefix: 'BackupSys_', fileId: () => CONFIG.SYSTEM_SPREADSHEET_ID, keep: () => CONFIG.BACKUP_KEEP_SYSTEM_SHEETS },
+  { label: 'nghiệp vụ', prefix: 'Backup_', fileId: () => CONFIG.SPREADSHEET_ID, keep: () => CONFIG.BACKUP_KEEP_SHEETS },
+  { label: 'hệ thống', prefix: 'BackupSys_', fileId: () => CONFIG.SYSTEM_SPREADSHEET_ID, keep: () => CONFIG.BACKUP_KEEP_SYSTEM_SHEETS },
 ];
 
 function backupDaily_() {
@@ -573,7 +594,6 @@ function backupOne_(t, folder) {
   const srcId = t.fileId();
   if (!srcId) throw new Error('thiếu ID file ' + t.label + ' trong Script Properties.');
 
-  // Số dòng của các sheet được giữ, đọc từ bản gốc để so sánh sau khi copy.
   const keep = t.keep();
   const expected = {};
   SpreadsheetApp.openById(srcId).getSheets().forEach(sh => {
@@ -586,7 +606,6 @@ function backupOne_(t, folder) {
   try {
     sanitizeBackupCopy_(copy.getId(), expected, keep);
   } catch (err) {
-    // Làm trắng trước khi bỏ vào thùng rác, vì thùng rác vẫn giữ file tới 30 ngày.
     try { clearAllDataRows_(copy.getId()); } catch (e2) { console.error('wipe failed', e2); }
     copy.setTrashed(true);
     throw err;
@@ -596,7 +615,6 @@ function backupOne_(t, folder) {
   console.log(t.prefix + ' xong: ' + copy.getName());
 }
 
-// Sheet nào không nằm trong danh sách giữ đều bị làm trắng. Sessions không bao giờ được giữ.
 function isKept_(name, keep) {
   const n = String(name).toLowerCase();
   if (n === SESSION_CONFIG.SHEET.toLowerCase()) return false;
@@ -606,7 +624,7 @@ function isKept_(name, keep) {
 function clearDataRows_(sh) {
   const last = sh.getLastRow();
   const cols = Math.max(1, sh.getLastColumn());
-  if (last > 1) sh.getRange(2, 1, last - 1, cols).clearContent();   // giữ dòng 1 (tiêu đề)
+  if (last > 1) sh.getRange(2, 1, last - 1, cols).clearContent();
 }
 
 function clearAllDataRows_(copyId) {
@@ -616,13 +634,11 @@ function clearAllDataRows_(copyId) {
 
 function sanitizeBackupCopy_(copyId, expected, keep) {
   const ss = SpreadsheetApp.openById(copyId);
-
   ss.getSheets().forEach(sh => {
     if (!isKept_(sh.getName(), keep)) clearDataRows_(sh);
   });
   SpreadsheetApp.flush();
 
-  // Kiểm tra: mọi sheet không được giữ phải trắng; sheet được giữ phải đủ số dòng.
   ss.getSheets().forEach(sh => {
     if (!isKept_(sh.getName(), keep) && sh.getLastRow() > 1) {
       throw new Error('Backup: sheet ' + sh.getName() + ' chưa được làm trắng.');
@@ -644,7 +660,6 @@ function assertFolderPrivate_(folder) {
   }
 }
 
-// Giữ tối thiểu CONFIG.BACKUP_MIN_KEEP bản gần nhất của đúng loại (theo tiền tố); chỉ xóa bản cũ hơn BACKUP_KEEP_DAYS.
 function pruneOldBackups_(folder, prefix) {
   const files = [];
   const it = folder.getFiles();
@@ -692,15 +707,9 @@ function routeApiRequest_(data) {
   const start = Date.now();
 
   try {
-    if (action === 'createSession') {
-      return jsonResponse_(createSession_(data.idToken, data.deviceInfo));
-    }
-    if (action === 'refreshSession') {
-      return jsonResponse_(refreshSession_(data.refreshToken));
-    }
-    if (action === 'revokeSession') {
-      return jsonResponse_(revokeSession_(data.refreshToken));
-    }
+    if (action === 'createSession') return jsonResponse_(createSession_(data.idToken, data.deviceInfo));
+    if (action === 'refreshSession') return jsonResponse_(refreshSession_(data.refreshToken));
+    if (action === 'revokeSession') return jsonResponse_(revokeSession_(data.refreshToken));
 
     if (!data.accessToken) {
       return jsonResponse_({
@@ -732,7 +741,6 @@ function routeApiRequest_(data) {
     }
 
     return runWriteWithLock_(identity, action, data, requestId, start);
-
   } catch (error) {
     console.error('API action failed:', error);
     return jsonResponse_({
@@ -744,8 +752,6 @@ function routeApiRequest_(data) {
   }
 }
 
-// Mọi thao tác ghi đều chạy trong khóa. Idempotency và kiểm tra version nằm TRONG khóa,
-// nên hai yêu cầu đồng thời không thể cùng vượt qua kiểm tra rồi cùng ghi.
 function runWriteWithLock_(identity, action, data, requestId, start) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(CONFIG.LOCK_TIMEOUT_MS)) {
@@ -755,8 +761,6 @@ function runWriteWithLock_(identity, action, data, requestId, start) {
     });
   }
   try {
-    // Yêu cầu đã ghi thành công trước đó (client gửi lại cùng requestId) trả kết quả cũ.
-    // Kiểm tra này phải đứng TRƯỚC kiểm tra version, nếu không lần retry sẽ bị báo xung đột.
     const idemHit = checkIdempotency_(identity.code, data.requestId);
     if (idemHit) return jsonResponse_(idemHit);
 
@@ -776,8 +780,10 @@ function runWriteWithLock_(identity, action, data, requestId, start) {
       newVersion = bumpGlobalVersion_();
       const auditInfo = buildAuditInfo_(action, data, result);
       if (auditInfo) {
-        appendAudit_(identity, action, auditInfo.sheet, auditInfo.key,
-          auditInfo.before, auditInfo.after, requestId, newVersion);
+        appendAudit_(
+          identity, action, auditInfo.sheet, auditInfo.key,
+          auditInfo.before, auditInfo.after, requestId, newVersion
+        );
       }
     }
 
@@ -809,11 +815,14 @@ function dispatchRead_(identity, action, data) {
     case 'LayLichDayTheoNgay':
       return { success: true, schedules: LayLichDayTheoNgay(identity.code, data.dateStr) };
     case 'GoiYDayBu':
-      return { success: true, suggestion: GoiYDayBu(
-        data.teacherACode, data.teacherBName, data.leaveDate, data.targetClass, data.targetSubject) };
+      return {
+        success: true,
+        suggestion: GoiYDayBu(data.teacherACode, data.teacherBName, data.leaveDate, data.targetClass, data.targetSubject)
+      };
     case 'getSubstituteSuggestions': {
       const r = GoiYDayThayThongMinh(
-        data.leaveDate, data.periodTKB, data.session, data.class, data.subject, data.ticketId);
+        data.leaveDate, data.periodTKB, data.session, data.class, data.subject, data.ticketId
+      );
       return { success: true, group1: r.group1 || [], group2: r.group2 || [], busySubList: r.busySubList || [] };
     }
     case 'downloadKpiEvidence':
@@ -832,8 +841,7 @@ function dispatchWrite_(identity, action, data) {
       return submitProof(identity, data);
     case 'gradeKPI':
     case 'gradeTask':
-      return gradeTask(data.teacherCode || data.maGV, data.taskId || data.maViec,
-                       data.finalScore ?? data.score);
+      return gradeTask(data.teacherCode || data.maGV, data.taskId || data.maViec, data.finalScore ?? data.score);
     case 'registerKPI':
     case 'registerTask':
       return registerTask(identity.code, data.taskId || data.maViec, identity.name);
@@ -843,14 +851,18 @@ function dispatchWrite_(identity, action, data) {
       return bulkAssignTask_(identity, data);
     case 'createTask':
     case 'addNewTask':
-      return addNewTask(data.taskId || data.maViec, data.title || data.tenViec,
-                        data.desc || data.moTa, data.score ?? data.dinhMuc,
-                        data.deadline || data.hanChot, data.quota ?? data.chiTieu,
-                        data.creatorName || identity.name);
+      return addNewTask(
+        data.taskId || data.maViec, data.title || data.tenViec,
+        data.desc || data.moTa, data.score ?? data.dinhMuc,
+        data.deadline || data.hanChot, data.quota ?? data.chiTieu,
+        data.creatorName || identity.name
+      );
     case 'updateTask':
-      return updateTask_(data.taskId || data.maViec, data.title || data.tenViec,
-                         data.desc || data.moTa, data.score ?? data.dinhMuc,
-                         data.deadline || data.hanChot, data.quota ?? data.chiTieu);
+      return updateTask_(
+        data.taskId || data.maViec, data.title || data.tenViec,
+        data.desc || data.moTa, data.score ?? data.dinhMuc,
+        data.deadline || data.hanChot, data.quota ?? data.chiTieu
+      );
     case 'deleteTask':
       return deleteTask_(data.taskId || data.maViec);
     case 'saveViolation':
@@ -870,99 +882,6 @@ function dispatchWrite_(identity, action, data) {
 
 
 // ===================== 07_Kpi.gs =====================
-function gradeTask(maGV, maViec, score) {
-  const numericScore = Number(score);
-  if (!text_(maGV) || !text_(maViec) || !Number.isFinite(numericScore) || numericScore < 0) {
-    return { success: false, error: 'Mã giáo viên, mã việc hoặc điểm chấm chưa hợp lệ.' };
-  }
-  const sheetData = sheet_(SHEETS.KPI_DATA);
-  if (!sheetData) return { success: false, message: 'Không tìm thấy sheet data' };
-  const rawData = sheetData.getDataRange().getValues();
-  for (let i = 1; i < rawData.length; i++) {
-    if (String(rawData[i][0]).trim().toUpperCase() === String(maViec).trim().toUpperCase() &&
-        String(rawData[i][1]).trim().toUpperCase() === String(maGV).trim().toUpperCase()) {
-      const row = i + 1;
-      const baseScore = Number(rawData[i][4]) || 0;
-      if (numericScore > baseScore) {
-        return { success: false, error: 'Điểm chấm không được vượt quá điểm KPI định mức.' };
-      }
-      sheetData.getRange(row, 4).setValue(STATUS.KPI_DONE);
-      sheetData.getRange(row, 6).setValue(numericScore);
-      SpreadsheetApp.flush();
-      return { success: true, message: 'Đã chấm điểm thành công cho ' + maGV + '!' };
-    }
-  }
-  return { success: false, message: 'Không tìm thấy nhiệm vụ trong sheet data' };
-}
-
-function registerTask(maGV, maViec, tenGV, dinhMuc) {
-  const sheetData = sheet_(SHEETS.KPI_DATA);
-  const sheetKho = sheet_(SHEETS.KPI_WAREHOUSE) || sheet_('kho KPI');
-  const sheetNS = sheet_(SHEETS.STAFF);
-  if (!sheetData || !text_(maGV) || !text_(maViec)) {
-    return { success: false, error: 'Thiếu sheet data hoặc mã giáo viên/mã việc.' };
-  }
-  if (!tenGV && sheetNS) {
-    const rawNS = sheetNS.getDataRange().getValues();
-    for (let i = 2; i < rawNS.length; i++) {
-      if (String(rawNS[i][0]).trim().toUpperCase() === String(maGV).trim().toUpperCase()) {
-        tenGV = rawNS[i][1];
-        break;
-      }
-    }
-  }
-  let taskDinhMuc = Number(dinhMuc) || 0;
-  let taskChiTieu = 0;
-  let taskRow = -1;
-  if (sheetKho) {
-    const rawKho = sheetKho.getDataRange().getValues();
-    for (let i = 0; i < rawKho.length; i++) {
-      if (String(rawKho[i][0]).trim().toUpperCase() === String(maViec).trim().toUpperCase()) {
-        taskDinhMuc = Number(rawKho[i][3]) || taskDinhMuc;
-        taskChiTieu = Number(rawKho[i][5]) || 0;
-        taskRow = i + 1;
-        break;
-      }
-    }
-  }
-  const rawData = sheetData.getDataRange().getValues();
-  let count = 0;
-  for (let i = 1; i < rawData.length; i++) {
-    if (String(rawData[i][0]).trim().toUpperCase() === String(maViec).trim().toUpperCase()) {
-      count++;
-      if (String(rawData[i][1]).trim().toUpperCase() === String(maGV).trim().toUpperCase()) {
-        return { success: false, error: 'Giáo viên đã có trong danh sách phân công.' };
-      }
-    }
-  }
-  if (taskRow < 0) return { success: false, error: 'Không tìm thấy nhiệm vụ trong Kho KPI.' };
-  if (taskChiTieu > 0 && count >= taskChiTieu) {
-    return { success: false, error: 'Nhiệm vụ đã đủ chỉ tiêu đăng ký.' };
-  }
-  sheetData.appendRow([
-    String(maViec).trim().toUpperCase(), String(maGV).trim().toUpperCase(),
-    tenGV || '', STATUS.KPI_DOING, taskDinhMuc, '', ''
-  ]);
-  if (taskChiTieu > 0 && count + 1 >= taskChiTieu && taskRow > 0 && sheetKho) {
-    sheetKho.getRange(taskRow, 7).setValue(STATUS.KPI_FULL);
-  }
-  SpreadsheetApp.flush();
-  return { success: true, message: 'Đã giao/đăng ký việc thành công và lưu vào sheet data!' };
-}
-
-function getKpiEvidenceFolder_() {
-  const folderName = 'Minh_Chung_KPI';
-  const sheetId = SpreadsheetApp.getActiveSpreadsheet().getId();
-  const sheetFile = DriveApp.getFileById(sheetId);
-
-  const parents = sheetFile.getParents();
-  const parentFolder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
-
-  const it = parentFolder.getFoldersByName(folderName);
-  return it.hasNext() ? it.next() : parentFolder.createFolder(folderName);
-}
-
-// Định dạng minh chứng được chấp nhận. MIME do server tự suy từ đuôi tệp, không tin giá trị client gửi.
 const EVIDENCE_MIME_BY_EXT_ = {
   '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
   '.gif': 'image/gif', '.webp': 'image/webp', '.doc': 'application/msword',
@@ -974,29 +893,114 @@ const EVIDENCE_MIME_BY_EXT_ = {
   '.txt': 'text/plain'
 };
 
+function gradeTask(maGV, maViec, score) {
+  const numericScore = Number(score);
+  if (!text_(maGV) || !text_(maViec) || !Number.isFinite(numericScore) || numericScore < 0) {
+    return { success: false, error: 'Mã giáo viên, mã việc hoặc điểm chấm chưa hợp lệ.' };
+  }
+  const sheetData = sheet_(SHEETS.KPI_DATA);
+  if (!sheetData) return { success: false, message: 'Không tìm thấy sheet data' };
+
+  const rawData = sheetData.getDataRange().getValues();
+  const targetTask = upper_(maViec);
+  const targetTeacher = upper_(maGV);
+
+  for (let i = 1; i < rawData.length; i++) {
+    if (upper_(rawData[i][0]) === targetTask && upper_(rawData[i][1]) === targetTeacher) {
+      const baseScore = Number(rawData[i][4]) || 0;
+      if (numericScore > baseScore) {
+        return { success: false, error: 'Điểm chấm không được vượt quá điểm KPI định mức.' };
+      }
+      sheetData.getRange(i + 1, 4).setValue(STATUS.KPI_DONE);
+      sheetData.getRange(i + 1, 6).setValue(numericScore);
+      SpreadsheetApp.flush();
+      return { success: true, message: 'Đã chấm điểm thành công cho ' + maGV + '!' };
+    }
+  }
+  return { success: false, message: 'Không tìm thấy nhiệm vụ trong sheet data' };
+}
+
+function registerTask(maGV, maViec, tenGV, dinhMuc) {
+  const sheetData = sheet_(SHEETS.KPI_DATA);
+  const sheetKho = kpiWarehouseSheet_();
+  const sheetNS = sheet_(SHEETS.STAFF);
+  if (!sheetData || !text_(maGV) || !text_(maViec)) {
+    return { success: false, error: 'Thiếu sheet data hoặc mã giáo viên/mã việc.' };
+  }
+
+  const cleanTaskId = upper_(maViec);
+  const cleanTeacherCode = upper_(maGV);
+
+  if (!tenGV && sheetNS) {
+    const foundStaff = sheetNS.getDataRange().getValues().slice(2)
+      .find(r => upper_(r[0]) === cleanTeacherCode);
+    if (foundStaff) tenGV = foundStaff[1];
+  }
+
+  let taskDinhMuc = Number(dinhMuc) || 0;
+  let taskChiTieu = 0;
+  let taskRow = -1;
+  if (sheetKho) {
+    const rawKho = sheetKho.getDataRange().getValues();
+    for (let i = 0; i < rawKho.length; i++) {
+      if (upper_(rawKho[i][0]) === cleanTaskId) {
+        taskDinhMuc = Number(rawKho[i][3]) || taskDinhMuc;
+        taskChiTieu = Number(rawKho[i][5]) || 0;
+        taskRow = i + 1;
+        break;
+      }
+    }
+  }
+  if (taskRow < 0) return { success: false, error: 'Không tìm thấy nhiệm vụ trong Kho KPI.' };
+
+  const rawData = sheetData.getDataRange().getValues();
+  let count = 0;
+  for (let i = 1; i < rawData.length; i++) {
+    if (upper_(rawData[i][0]) === cleanTaskId) {
+      count++;
+      if (upper_(rawData[i][1]) === cleanTeacherCode) {
+        return { success: false, error: 'Giáo viên đã có trong danh sách phân công.' };
+      }
+    }
+  }
+  if (taskChiTieu > 0 && count >= taskChiTieu) {
+    return { success: false, error: 'Nhiệm vụ đã đủ chỉ tiêu đăng ký.' };
+  }
+
+  sheetData.appendRow([cleanTaskId, cleanTeacherCode, tenGV || '', STATUS.KPI_DOING, taskDinhMuc, '', '']);
+  if (taskChiTieu > 0 && count + 1 >= taskChiTieu && sheetKho) {
+    sheetKho.getRange(taskRow, 7).setValue(STATUS.KPI_FULL);
+  }
+  SpreadsheetApp.flush();
+  return { success: true, message: 'Đã giao/đăng ký việc thành công và lưu vào sheet data!' };
+}
+
+function getKpiEvidenceFolder_() {
+  return getOrCreateFolderBesideSheet_(CONFIG.EVIDENCE_FOLDER);
+}
+
 function submitProof(identity, data) {
   const sheetData = sheet_(SHEETS.KPI_DATA);
   const maGV = text_(identity.code);
-  const maViec = text_(data.taskId || data.maViec).toUpperCase();
+  const maViec = upper_(data.taskId || data.maViec);
   if (!sheetData || !maGV || !maViec) {
     return { success: false, error: 'Thiếu thông tin mã giáo viên hoặc mã nhiệm vụ.' };
   }
+
   const rawData = sheetData.getDataRange().getValues();
   let targetRow = -1, oldEvidence = '', tenGV = text_(identity.name), currentLevel = '';
   for (let i = 1; i < rawData.length; i++) {
-    if (String(rawData[i][0]).trim().toUpperCase() === maViec &&
-        String(rawData[i][1]).trim().toUpperCase() === maGV.toUpperCase()) {
+    if (upper_(rawData[i][0]) === maViec && upper_(rawData[i][1]) === upper_(maGV)) {
       targetRow = i + 1;
-      if (!tenGV && rawData[i][2]) tenGV = String(rawData[i][2]).trim();
-      oldEvidence = String(rawData[i][6] || '').trim();
-      currentLevel = String(rawData[i][3] || '').trim();
+      if (!tenGV && rawData[i][2]) tenGV = text_(rawData[i][2]);
+      oldEvidence = text_(rawData[i][6]);
+      currentLevel = text_(rawData[i][3]);
       break;
     }
   }
   if (targetRow === -1) {
     return { success: false, error: 'Không tìm thấy nhiệm vụ trong danh sách phân công.' };
   }
-  // Đã được BGH chấm thì không cho nộp lại, nếu không điểm đã chấm sẽ bị đặt lại trạng thái chờ.
   if (currentLevel === STATUS.KPI_DONE) {
     return { success: false, error: 'Nhiệm vụ đã được BGH chấm điểm, không thể nộp lại.' };
   }
@@ -1011,27 +1015,31 @@ function submitProof(identity, data) {
       return { success: false, error: 'Định dạng tệp không được chấp nhận. Chỉ nhận PDF, ảnh, Word, Excel, PowerPoint, TXT.' };
     }
     const base64 = String(data.fileData).split(',').pop();
-    const maxBase64Length = Math.ceil((CONFIG.MAX_FILE_BYTES) / 3) * 4;
+    const maxBase64Length = Math.ceil(CONFIG.MAX_FILE_BYTES / 3) * 4;
     if (base64.length > maxBase64Length) {
       return { success: false, error: 'Dung lượng tệp vượt quá giới hạn 10MB.' };
     }
     const cleanTeacherName = safeFileName_(tenGV || maGV, 60);
     const cleanTaskId = maViec.replace(/[^A-Z0-9_.\-]/g, '');
     const standardizedFileName = cleanTaskId + '_' + cleanTeacherName + ext;
-    const bytes = Utilities.base64Decode(base64);
-    const blob = Utilities.newBlob(bytes, mime, standardizedFileName);
+    const blob = Utilities.newBlob(Utilities.base64Decode(base64), mime, standardizedFileName);
     const newFile = getKpiEvidenceFolder_().createFile(blob);
+
     if (oldEvidence.startsWith('FILE:')) {
       const oldFileId = oldEvidence.slice(5).split('|')[0];
-      if (oldFileId) { try { DriveApp.getFileById(oldFileId).setTrashed(true); } catch (e) {} }
+      if (oldFileId) {
+        try { DriveApp.getFileById(oldFileId).setTrashed(true); } catch (e) {}
+      }
     }
     evidenceValue = 'FILE:' + newFile.getId() + '|' + standardizedFileName;
   }
+
   sheetData.getRange(targetRow, 4).setValue(STATUS.KPI_WAIT);
   if (evidenceValue) sheetData.getRange(targetRow, 7).setValue(evidenceValue);
   SpreadsheetApp.flush();
   return {
-    success: true, evidenceValue: evidenceValue,
+    success: true,
+    evidenceValue: evidenceValue,
     message: 'Đã lưu báo cáo hoàn thành và tệp minh chứng!'
   };
 }
@@ -1041,17 +1049,17 @@ function downloadKpiEvidence_(identity, fileId) {
   if (!cleanId) throw new Error('Thiếu mã tệp minh chứng.');
   const sheetData = sheet_(SHEETS.KPI_DATA);
   if (!sheetData) throw new Error('Thiếu sheet data.');
-  // Chỉ chấp nhận đúng mã tệp đang nằm trong ô minh chứng của một dòng. Quyền kiểm tra trên chính dòng đó,
-  // và tệp đọc từ Drive cũng là tệp của dòng đó (không đọc theo mã do client gửi tự do).
+
   const matchedRow = sheetData.getDataRange().getValues().slice(1)
     .find(r => String(r[6] || '').startsWith('FILE:' + cleanId + '|'));
   if (!matchedRow) throw new Error('Không tìm thấy bản ghi minh chứng này.');
 
-  const isOwner = text_(matchedRow[1]).toUpperCase() === text_(identity.code).toUpperCase();
+  const isOwner = upper_(matchedRow[1]) === upper_(identity.code);
   const isBgh = identity.role === 'BGH' || (identity.permissions || []).includes(PERMISSIONS.KPI_MANAGE);
   if (!isOwner && !isBgh) {
     throw new Error('Bạn không có quyền tải tệp minh chứng của giáo viên khác.');
   }
+
   const originalName = String(matchedRow[6]).split('|')[1] || '';
   const file = DriveApp.getFileById(cleanId);
   const blob = file.getBlob();
@@ -1063,84 +1071,94 @@ function downloadKpiEvidence_(identity, fileId) {
   };
 }
 
-function addNewTask(maViec, tenViec, moTa, dinhMuc, hanChot, chiTieu, nguoiGiao) {
-  const sheetKho = sheet_(SHEETS.KPI_WAREHOUSE) || sheet_('kho KPI');
-  if (!sheetKho) return { success: false, message: 'Thiếu sheet Kho KPI' };
-  const id = text_(maViec).toUpperCase();
-  if (!/^[A-Z0-9][A-Z0-9_.\-]{0,29}$/.test(id)) return { success: false, error: 'Mã việc chỉ gồm chữ, số, dấu gạch dưới, chấm hoặc gạch ngang (tối đa 30 ký tự).' };
+function validateTaskPayload_(maViec, tenViec, moTa, dinhMuc, hanChot, chiTieu) {
+  const id = upper_(maViec);
+  if (!/^[A-Z0-9][A-Z0-9_.\-]{0,29}$/.test(id)) {
+    return { error: 'Mã việc chỉ gồm chữ, số, dấu gạch dưới, chấm hoặc gạch ngang (tối đa 30 ký tự).' };
+  }
   const title = sanitizeText_(tenViec, 200);
-  const score = Number(dinhMuc);
-  const quota = Number(chiTieu);
-  const deadline = text_(hanChot);
-  const creator = text_(nguoiGiao) || 'Ban Giám Hiệu';
-  if (!id || !title || !Number.isFinite(score) || score < 0 || !Number.isInteger(quota) || quota < 1) {
-    return { success: false, error: 'Thông tin nhiệm vụ chưa hợp lệ.' };
-  }
-  if (deadline && !parseApiDate_(deadline)) return { success: false, error: 'Hạn hoàn thành không hợp lệ.' };
-  if (sheetKho.getDataRange().getValues().some(row => text_(row[0]).toUpperCase() === id)) {
-    return { success: false, error: 'Mã việc đã tồn tại trong Kho KPI.' };
-  }
-  sheetKho.appendRow([id, title, sanitizeText_(moTa, 2000), score, parseApiDate_(deadline) || '', quota, STATUS.KPI_TODO, creator]);
-  SpreadsheetApp.flush();
-  return { success: true, message: 'Tạo việc mới thành công!' };
-}
-
-function updateTask_(maViec, tenViec, moTa, dinhMuc, hanChot, chiTieu) {
-  const sheetKho = sheet_(SHEETS.KPI_WAREHOUSE) || sheet_('kho KPI');
-  const sheetData = sheet_(SHEETS.KPI_DATA);
-  if (!sheetKho) return { success: false, error: 'Thiếu sheet Kho KPI.' };
-  const id = text_(maViec).toUpperCase();
-  const title = text_(tenViec);
   const desc = sanitizeText_(moTa, 2000);
   const score = Number(dinhMuc);
   const quota = Number(chiTieu);
   const deadlineStr = text_(hanChot);
   const parsedDeadline = deadlineStr ? parseApiDate_(deadlineStr) : null;
+
   if (!id || !title || !Number.isFinite(score) || score < 0 || !Number.isInteger(quota) || quota < 1) {
-    return { success: false, error: 'Thông tin nhiệm vụ cập nhật chưa hợp lệ.' };
+    return { error: 'Thông tin nhiệm vụ chưa hợp lệ.' };
   }
-  if (deadlineStr && !parsedDeadline) return { success: false, error: 'Hạn hoàn thành không hợp lệ.' };
+  if (deadlineStr && !parsedDeadline) {
+    return { error: 'Hạn hoàn thành không hợp lệ.' };
+  }
+  return { id: id, title: title, desc: desc, score: score, quota: quota, deadline: parsedDeadline };
+}
+
+function addNewTask(maViec, tenViec, moTa, dinhMuc, hanChot, chiTieu, nguoiGiao) {
+  const sheetKho = kpiWarehouseSheet_();
+  if (!sheetKho) return { success: false, message: 'Thiếu sheet Kho KPI' };
+
+  const v = validateTaskPayload_(maViec, tenViec, moTa, dinhMuc, hanChot, chiTieu);
+  if (v.error) return { success: false, error: v.error };
+
+  if (sheetKho.getDataRange().getValues().some(row => upper_(row[0]) === v.id)) {
+    return { success: false, error: 'Mã việc đã tồn tại trong Kho KPI.' };
+  }
+
+  sheetKho.appendRow([v.id, v.title, v.desc, v.score, v.deadline || '', v.quota, STATUS.KPI_TODO, text_(nguoiGiao) || 'Ban Giám Hiệu']);
+  SpreadsheetApp.flush();
+  return { success: true, message: 'Tạo việc mới thành công!' };
+}
+
+function updateTask_(maViec, tenViec, moTa, dinhMuc, hanChot, chiTieu) {
+  const sheetKho = kpiWarehouseSheet_();
+  const sheetData = sheet_(SHEETS.KPI_DATA);
+  if (!sheetKho) return { success: false, error: 'Thiếu sheet Kho KPI.' };
+
+  const v = validateTaskPayload_(maViec, tenViec, moTa, dinhMuc, hanChot, chiTieu);
+  if (v.error) return { success: false, error: v.error };
 
   let registeredCount = 0;
   if (sheetData && sheetData.getLastRow() >= 2) {
     const rawData = sheetData.getDataRange().getValues();
     for (let i = 1; i < rawData.length; i++) {
-      if (text_(rawData[i][0]).toUpperCase() === id) {
+      if (upper_(rawData[i][0]) === v.id) {
         registeredCount++;
-        if (Number(rawData[i][4]) !== score) sheetData.getRange(i + 1, 5).setValue(score);
+        if (Number(rawData[i][4]) !== v.score) sheetData.getRange(i + 1, 5).setValue(v.score);
       }
     }
   }
-  const newStatus = (registeredCount >= quota) ? STATUS.KPI_FULL : STATUS.KPI_TODO;
+  const newStatus = (registeredCount >= v.quota) ? STATUS.KPI_FULL : STATUS.KPI_TODO;
 
   const rawKho = sheetKho.getDataRange().getValues();
   let foundRow = -1;
   for (let i = 0; i < rawKho.length; i++) {
-    if (text_(rawKho[i][0]).toUpperCase() === id) { foundRow = i + 1; break; }
+    if (upper_(rawKho[i][0]) === v.id) { foundRow = i + 1; break; }
   }
-  if (foundRow === -1) return { success: false, error: 'Không tìm thấy mã nhiệm vụ [' + id + '] trong Kho KPI.' };
+  if (foundRow === -1) return { success: false, error: 'Không tìm thấy mã nhiệm vụ [' + v.id + '] trong Kho KPI.' };
 
-  sheetKho.getRange(foundRow, 2, 1, 6).setValues([[title, desc, score, parsedDeadline || '', quota, newStatus]]);
+  sheetKho.getRange(foundRow, 2, 1, 6).setValues([[v.title, v.desc, v.score, v.deadline || '', v.quota, newStatus]]);
   SpreadsheetApp.flush();
-  return { success: true, message: 'Đã cập nhật nhiệm vụ [' + id + '] thành công!' };
+  return { success: true, message: 'Đã cập nhật nhiệm vụ [' + v.id + '] thành công!' };
 }
 
 function deleteTask_(maViec) {
-  const sheetKho = sheet_(SHEETS.KPI_WAREHOUSE) || sheet_('kho KPI');
+  const sheetKho = kpiWarehouseSheet_();
   const sheetData = sheet_(SHEETS.KPI_DATA);
   if (!sheetKho) return { success: false, error: 'Thiếu sheet Kho KPI.' };
-  const id = text_(maViec).toUpperCase();
+
+  const id = upper_(maViec);
   if (!id) return { success: false, error: 'Thiếu mã việc cần xóa.' };
+
   const rawKho = sheetKho.getDataRange().getValues();
   let deletedInKho = 0;
   for (let i = rawKho.length - 1; i >= 0; i--) {
-    if (text_(rawKho[i][0]).toUpperCase() === id) { sheetKho.deleteRow(i + 1); deletedInKho++; }
+    if (upper_(rawKho[i][0]) === id) { sheetKho.deleteRow(i + 1); deletedInKho++; }
   }
   if (deletedInKho === 0) return { success: false, error: 'Không tìm thấy nhiệm vụ [' + id + '] trong Kho KPI.' };
+
   if (sheetData && sheetData.getLastRow() >= 2) {
     const rawData = sheetData.getDataRange().getValues();
     for (let j = rawData.length - 1; j >= 1; j--) {
-      if (text_(rawData[j][0]).toUpperCase() === id) sheetData.deleteRow(j + 1);
+      if (upper_(rawData[j][0]) === id) sheetData.deleteRow(j + 1);
     }
   }
   SpreadsheetApp.flush();
@@ -1149,29 +1167,29 @@ function deleteTask_(maViec) {
 
 function assignTask_(identity, data) {
   if (!identity.permissions.includes(PERMISSIONS.KPI_MANAGE)) throw new Error('Chỉ BGH mới được giao KPI.');
-  const code = text_(data.teacherCode || data.maGV).toUpperCase();
-  const staff = sheetRows_(SHEETS.STAFF).slice(2).find(row => text_(row[0]).toUpperCase() === code);
+  const code = upper_(data.teacherCode || data.maGV);
+  const staff = sheetRows_(SHEETS.STAFF).slice(2).find(row => upper_(row[0]) === code);
   if (!staff) return { success: false, error: 'Không tìm thấy giáo viên trong sheet Nhân sự.' };
   return registerTask(code, data.taskId || data.maViec, text_(staff[1]));
 }
 
 function bulkAssignTask_(identity, data) {
   if (!identity.permissions.includes(PERMISSIONS.KPI_MANAGE)) throw new Error('Chỉ BGH mới được giao KPI.');
-  const taskId = text_(data.taskId || data.maViec).toUpperCase();
-  const teacherCodes = Array.isArray(data.teacherCodes)
-    ? data.teacherCodes.map(c => text_(c).toUpperCase()) : [];
+  const taskId = upper_(data.taskId || data.maViec);
+  const teacherCodes = Array.isArray(data.teacherCodes) ? data.teacherCodes.map(upper_) : [];
   if (!taskId || teacherCodes.length === 0) {
     return { success: false, error: 'Thiếu mã việc hoặc danh sách giáo viên.' };
   }
+
   const sheetData = sheet_(SHEETS.KPI_DATA);
-  const sheetKho = sheet_(SHEETS.KPI_WAREHOUSE) || sheet_('kho KPI');
+  const sheetKho = kpiWarehouseSheet_();
   const sheetNS = sheet_(SHEETS.STAFF);
   if (!sheetData || !sheetKho || !sheetNS) return { success: false, error: 'Thiếu sheet dữ liệu.' };
 
-  const rawKho = sheetKho.getDataRange().getValues();
   let taskDinhMuc = 0, taskChiTieu = 0, taskRow = -1;
+  const rawKho = sheetKho.getDataRange().getValues();
   for (let i = 0; i < rawKho.length; i++) {
-    if (text_(rawKho[i][0]).toUpperCase() === taskId) {
+    if (upper_(rawKho[i][0]) === taskId) {
       taskDinhMuc = Number(rawKho[i][3]) || 0;
       taskChiTieu = Number(rawKho[i][5]) || 0;
       taskRow = i + 1;
@@ -1182,17 +1200,19 @@ function bulkAssignTask_(identity, data) {
 
   const staffMap = {};
   sheetNS.getDataRange().getValues().slice(2).forEach(r => {
-    if (r[0]) staffMap[text_(r[0]).toUpperCase()] = text_(r[1]);
+    if (r[0]) staffMap[upper_(r[0])] = text_(r[1]);
   });
+
   const rawData = sheetData.getDataRange().getValues();
   let currentCount = 0;
   const existingTeachers = new Set();
   for (let i = 1; i < rawData.length; i++) {
-    if (text_(rawData[i][0]).toUpperCase() === taskId) {
+    if (upper_(rawData[i][0]) === taskId) {
       currentCount++;
-      existingTeachers.add(text_(rawData[i][1]).toUpperCase());
+      existingTeachers.add(upper_(rawData[i][1]));
     }
   }
+
   const newRows = [], assignedList = [];
   for (const code of teacherCodes) {
     if (!existingTeachers.has(code) && staffMap[code]) {
@@ -1202,38 +1222,53 @@ function bulkAssignTask_(identity, data) {
       existingTeachers.add(code);
     }
   }
+
   if (newRows.length > 0) {
     sheetData.getRange(sheetData.getLastRow() + 1, 1, newRows.length, 7).setValues(newRows);
   }
   const isNowFull = taskChiTieu > 0 && (currentCount + newRows.length) >= taskChiTieu;
   if (isNowFull) sheetKho.getRange(taskRow, 7).setValue(STATUS.KPI_FULL);
   return {
-    success: true, assignedList: assignedList, isNowFull: isNowFull,
+    success: true,
+    assignedList: assignedList,
+    isNowFull: isNowFull,
     message: 'Đã giao thành công cho ' + newRows.length + ' giáo viên.'
   };
 }
 
 
 // ===================== 08_Leave.gs =====================
-// Cột LichNghi: [0]Mã đơn [1]Mã GV [2]Họ tên [3]Môn [4]Tổ [5]Loại lý do [6]Lý do [8]Ngày nghỉ
-// [9]Buổi [10]Lớp [11]Tiết TKB [12]Tiết PPCT [13]Bài [14]GV dạy thay (tên) [15]Môn thay [16]Dạy bù
-// [17]Trạng thái [19]Mã GV dạy thay (cột mới)
+function buildStaffMaps_() {
+  const byCode = {};
+  const byNameMulti = {};
+  const nameCount = {};
+  const uniqueNameToCode = {};
+
+  sheetRows_(SHEETS.STAFF).slice(2).forEach(r => {
+    const cd = upper_(r[0]);
+    const nm = text_(r[1]);
+    const nmKey = nm.toLowerCase();
+    const subj = text_(r[3]);
+    if (!cd) return;
+    byCode[cd] = { code: cd, name: nm, subject: subj };
+    if (nmKey) {
+      (byNameMulti[nmKey] = byNameMulti[nmKey] || []).push(cd);
+      nameCount[nmKey] = (nameCount[nmKey] || 0) + 1;
+      uniqueNameToCode[nmKey] = cd;
+    }
+  });
+
+  const codeByUniqueName = nameKey => (nameKey && nameCount[nameKey] === 1) ? uniqueNameToCode[nameKey] : '';
+  return { byCode, byNameMulti, codeByUniqueName };
+}
+
 function getLeaveRequests_(identity) {
   const sheet = sheet_(SHEETS.LEAVE);
   if (!sheet || sheet.getLastRow() < 2) return [];
 
-  // Tra tên -> mã chỉ khi tên là duy nhất, tránh nhầm hai người trùng tên.
-  const nameCount = {}, nameToCode = {};
-  sheetRows_(SHEETS.STAFF).slice(2).forEach(r => {
-    const nm = text_(r[1]).toLowerCase();
-    const cd = text_(r[0]).toUpperCase();
-    if (!nm || !cd) return;
-    nameCount[nm] = (nameCount[nm] || 0) + 1;
-    nameToCode[nm] = cd;
-  });
-  const codeByName = name => (name && nameCount[name] === 1) ? nameToCode[name] : '';
-
+  const { codeByUniqueName } = buildStaffMaps_();
   const grouped = {};
+
   sheet.getDataRange().getValues().slice(1).forEach((row, index) => {
     const id = text_(row[0]);
     if (!id) return;
@@ -1243,7 +1278,7 @@ function getLeaveRequests_(identity) {
       status: text_(row[17]) || STATUS.LEAVE_PENDING_TTCM, periods: []
     });
     const subName = text_(row[14]);
-    const subCode = text_(row[19]).toUpperCase() || codeByName(subName.toLowerCase());
+    const subCode = upper_(row[19]) || codeByUniqueName(subName.toLowerCase());
     ticket.periods.push({
       rowIndex: index + 2, leaveDate: formatSheetDate_(row[8]), dayOfWeek: '',
       session: text_(row[9]), class: text_(row[10]), periodTKB: row[11],
@@ -1255,14 +1290,14 @@ function getLeaveRequests_(identity) {
     });
   });
 
-  const myCode = text_(identity.code).toUpperCase();
+  const myCode = upper_(identity.code);
   const myDept = text_(identity.department).toLowerCase();
   const canDept = identity.permissions.includes(PERMISSIONS.LEAVE_READ_DEPT) && !!myDept;
 
   return Object.keys(grouped).map(id => {
     const ticket = grouped[id];
     ticket.periods.sort(comparePeriods_);
-    const isOwner = !!myCode && ticket.teacherCode.toUpperCase() === myCode;
+    const isOwner = !!myCode && upper_(ticket.teacherCode) === myCode;
     const isSub = !!myCode && ticket.periods.some(p => p.subTeacherCode === myCode);
     const isDept = canDept && ticket.department.toLowerCase() === myDept;
     const canRead = identity.permissions.includes(PERMISSIONS.LEAVE_READ_ALL) || isOwner || isSub || isDept;
@@ -1297,7 +1332,6 @@ function createLeaveRequest_(identity, ticket) {
   const reasonDetail = sanitizeText_(ticket.reason || '', 1000);
   if (!reasonDetail) throw new Error('Thiếu lý do xin nghỉ.');
 
-  // Kiểm tra toàn bộ tiết trước khi ghi, để không ghi nửa đơn.
   const prepared = ticket.periods.map(p => {
     const leaveDate = parseApiDate_(p.leaveDate || p.rawDate);
     if (!leaveDate) throw new Error('Ngày nghỉ không hợp lệ: ' + text_(p.leaveDate));
@@ -1323,8 +1357,7 @@ function createLeaveRequest_(identity, ticket) {
     '', '', 'Chưa dạy bù',
     STATUS.LEAVE_PENDING_TTCM, new Date()
   ]);
-  sheet.getRange(sheet.getLastRow() + 1, 1, rowsToAppend.length, rowsToAppend[0].length)
-    .setValues(rowsToAppend);
+  sheet.getRange(sheet.getLastRow() + 1, 1, rowsToAppend.length, rowsToAppend[0].length).setValues(rowsToAppend);
   SpreadsheetApp.flush();
   return { success: true, id: newId };
 }
@@ -1341,9 +1374,10 @@ function updateLeaveStatus_(identity, data) {
     if (text_(row[0]) === ticketId) matches.push({ row: row, index: index + 2 });
   });
   if (!matches.length) return { success: false, error: 'Không tìm thấy đơn nghỉ.' };
+
   const status = text_(data.status);
   const currentStatuses = new Set(matches.map(m => text_(m.row[17])));
-  const ownerCode = text_(matches[0].row[1]).toUpperCase();
+  const ownerCode = upper_(matches[0].row[1]);
 
   if (status === STATUS.LEAVE_PENDING_BGH) {
     const department = text_(matches[0].row[4]);
@@ -1357,27 +1391,17 @@ function updateLeaveStatus_(identity, data) {
       throw new Error('Trạng thái đơn hoặc dữ liệu dạy thay không còn hợp lệ.');
     }
 
-    // Tra mã/tên giáo viên dạy thay từ sheet Nhân sự.
-    const byCode = {}, byName = {};
-    sheetRows_(SHEETS.STAFF).slice(2).forEach(r => {
-      const cd = text_(r[0]).toUpperCase();
-      const nm = text_(r[1]).toLowerCase();
-      if (!cd) return;
-      byCode[cd] = text_(r[1]);
-      if (nm) (byName[nm] = byName[nm] || []).push(cd);
-    });
-
-    // Ghép từng tiết với dòng sheet: ưu tiên rowIndex (client giữ nguyên từ getInitialData).
+    const { byCode, byNameMulti } = buildStaffMaps_();
     const byRow = {};
     matches.forEach(m => { byRow[m.index] = m; });
     const useRowIndex = data.periods.every(p => byRow[Number(p.rowIndex)]);
 
     const plan = data.periods.map((period, i) => {
-      let cd = text_(period.subTeacherCode).toUpperCase();
+      let cd = upper_(period.subTeacherCode);
       if (cd) {
         if (!byCode[cd]) throw new Error('Giáo viên dạy thay không có trong sheet Nhân sự.');
       } else {
-        const list = byName[text_(period.subTeacher).toLowerCase()] || [];
+        const list = byNameMulti[text_(period.subTeacher).toLowerCase()] || [];
         if (list.length !== 1) {
           throw new Error('Không xác định được giáo viên dạy thay (không tồn tại hoặc trùng tên). Vui lòng chọn lại.');
         }
@@ -1389,13 +1413,12 @@ function updateLeaveStatus_(identity, data) {
         index: match.index,
         row: match.row,
         code: cd,
-        name: byCode[cd],
+        name: byCode[cd].name,
         subSubject: text_(period.subSubject || '').slice(0, 50),
         makeup: text_(period.makeupSchedule || 'Chưa dạy bù').slice(0, 200)
       };
     });
 
-    // Chống xếp trùng: giáo viên dạy thay không được có tiết khác cùng lúc (theo TKB và các đơn khác).
     const seen = {};
     plan.forEach(item => {
       const dayKey = dayKeyFromValue_(item.row[8]);
@@ -1403,7 +1426,7 @@ function updateLeaveStatus_(identity, data) {
       const slotKey = item.code + '|' + dayKey + '|' + periodNum;
       if (seen[slotKey]) throw new Error('Giáo viên ' + item.name + ' được xếp trùng tiết trong cùng đơn.');
       seen[slotKey] = true;
-      if (subTeacherBusyInLeave_(item.code, dayKey, periodNum, ticketId, byName)) {
+      if (subTeacherBusyInLeave_(item.code, dayKey, periodNum, ticketId, byNameMulti)) {
         throw new Error('Giáo viên ' + item.name + ' đã được xếp dạy thay tiết này ở đơn khác.');
       }
       const tkbClass = teacherTkbBusy_(item.code, dayNumOfKey_(dayKey), periodNum);
@@ -1433,7 +1456,6 @@ function updateLeaveStatus_(identity, data) {
   return { success: true, message: 'Đã cập nhật trạng thái đơn nghỉ.' };
 }
 
-// Thứ trong tuần theo kiểu TKB: Thứ 2 = 2 ... Thứ 7 = 7 (Chủ nhật trả 0).
 function dayNumOfKey_(key) {
   const m = String(key).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return 0;
@@ -1441,7 +1463,6 @@ function dayNumOfKey_(key) {
   return dow === 0 ? 0 : dow + 1;
 }
 
-// Trả tên lớp nếu giáo viên có tiết dạy vào đúng thứ/tiết đó trong TKB, ngược lại trả ''.
 function teacherTkbBusy_(code, dayNum, periodNum) {
   if (!dayNum || !periodNum) return '';
   const tkb = sheetRows_(SHEETS.TKB);
@@ -1461,19 +1482,18 @@ function teacherTkbBusy_(code, dayNum, periodNum) {
       const cell = text_(tkb[i][j]);
       const h = cell.lastIndexOf('-');
       if (h === -1) continue;
-      if (cell.substring(h + 1).trim().toUpperCase() === code) return text_(tkb[0][j]);
+      if (upper_(cell.substring(h + 1)) === code) return text_(tkb[0][j]);
     }
   }
   return '';
 }
 
-// Giáo viên đã được xếp dạy thay ở đơn khác cùng ngày và cùng tiết chưa.
-function subTeacherBusyInLeave_(code, key, periodNum, ticketId, byName) {
+function subTeacherBusyInLeave_(code, key, periodNum, ticketId, byNameMulti) {
   return sheetRows_(SHEETS.LEAVE).slice(1).some(r => {
     if (text_(r[0]) === ticketId) return false;
-    if (text_(r[17]).toUpperCase() === 'REJECTED') return false;
-    const rowCode = text_(r[19]).toUpperCase()
-      || ((byName[text_(r[14]).toLowerCase()] || []).length === 1 ? byName[text_(r[14]).toLowerCase()][0] : '');
+    if (upper_(r[17]) === 'REJECTED') return false;
+    const rowCode = upper_(r[19])
+      || ((byNameMulti[text_(r[14]).toLowerCase()] || []).length === 1 ? byNameMulti[text_(r[14]).toLowerCase()][0] : '');
     return rowCode === code && dayKeyFromValue_(r[8]) === key && Number(r[11]) === periodNum;
   });
 }
@@ -1481,34 +1501,33 @@ function subTeacherBusyInLeave_(code, key, periodNum, ticketId, byName) {
 function LayLichDayTheoNgay(teacherCode, dateStr) {
   if (!dateStr) return [];
   const sheetTKB = sheet_(SHEETS.TKB);
-  if (!sheetTKB) return [];
-  const parts = dateStr.includes('-') ? dateStr.split('-') : dateStr.split('/');
-  const d = parts[0].length === 4
-    ? new Date(parts[0], parts[1] - 1, parts[2])
-    : new Date(parts[2], parts[1] - 1, parts[0]);
+  const d = parseApiDate_(dateStr);
+  if (!sheetTKB || !d) return [];
   const dayOfWeekNum = d.getDay();
   if (dayOfWeekNum === 0) return [];
+
   const targetDayNum = dayOfWeekNum + 1;
   const data = sheetTKB.getDataRange().getValues();
   if (data.length < 2) return [];
+
   const headers = data[0];
   const result = [];
   let currentThu = '';
   for (let i = 1; i < data.length; i++) {
-    const colA = String(data[i][0]).trim();
-    const colB = String(data[i][1]).trim();
+    const colA = text_(data[i][0]);
+    const colB = text_(data[i][1]);
     if (colA !== '') currentThu = colA;
-    if (parseInt(currentThu) === targetDayNum) {
-      const periodNum = parseInt(colB.replace(/\D/g, '')) || 1;
+    if (parseInt(currentThu, 10) === targetDayNum) {
+      const periodNum = parseInt(colB.replace(/\D/g, ''), 10) || 1;
       for (let j = 2; j < headers.length; j++) {
-        const className = String(headers[j]).trim();
-        const cellVal = String(data[i][j]).trim();
+        const className = text_(headers[j]);
+        const cellVal = text_(data[i][j]);
         if (!cellVal) continue;
         const lastHyphenIdx = cellVal.lastIndexOf('-');
         if (lastHyphenIdx !== -1) {
           const tCode = cellVal.substring(lastHyphenIdx + 1).trim();
           const subjectName = cellVal.substring(0, lastHyphenIdx).trim();
-          if (tCode.toUpperCase() === teacherCode.toUpperCase()) {
+          if (upper_(tCode) === upper_(teacherCode)) {
             result.push({
               session: periodNum <= 5 ? 'Sáng' : 'Chiều',
               dayOfWeek: 'Thứ ' + targetDayNum,
@@ -1533,23 +1552,22 @@ function GoiYDayThayThongMinh(leaveDate, periodTKB, session, targetClass, target
     const staffSheet = sheet_(SHEETS.STAFF) || sheet_('staff');
     if (!sheetTKB || !staffSheet) return { group1: [], group2: [], busySubList: [] };
 
-    function normalizeDateStr(dVal) {
+    const normalizeDateStr = dVal => {
       const parsed = parseApiDate_(dVal);
-      if (parsed) return Utilities.formatDate(parsed, 'GMT+7', 'dd/MM/yyyy');
-      return String(dVal || '').trim();
-    }
+      return parsed ? Utilities.formatDate(parsed, 'GMT+7', 'dd/MM/yyyy') : text_(dVal);
+    };
     const targetDateNorm = normalizeDateStr(leaveDate);
-    const targetSessionNorm = String(session || 'Sáng').trim().toLowerCase();
+    const targetSessionNorm = (text_(session) || 'Sáng').toLowerCase();
     const targetPeriodNum = Number(periodTKB) || 1;
-    const currentTicketNorm = String(currentTicketId || '').trim().toUpperCase();
+    const currentTicketNorm = upper_(currentTicketId);
 
     const staffData = staffSheet.getDataRange().getValues();
     const staffMap = {}, staffList = [];
     for (let i = 1; i < staffData.length; i++) {
-      const code = String(staffData[i][0] || '').trim();
-      const name = String(staffData[i][1] || '').trim();
-      const subject = String(staffData[i][3] || '').trim();
-      if (!name || code.toUpperCase() === 'MÃ GV' || name.toUpperCase().includes('HỌ VÀ TÊN')) continue;
+      const code = text_(staffData[i][0]);
+      const name = text_(staffData[i][1]);
+      const subject = text_(staffData[i][3]);
+      if (!name || upper_(code) === 'MÃ GV' || upper_(name).includes('HỌ VÀ TÊN')) continue;
       const info = { name, code, subject };
       staffList.push(info);
       staffMap[name.toLowerCase()] = info;
@@ -1564,16 +1582,16 @@ function GoiYDayThayThongMinh(leaveDate, periodTKB, session, targetClass, target
     if (leaveRequestsSheet && leaveRequestsSheet.getLastRow() > 1) {
       const leaveData = leaveRequestsSheet.getDataRange().getValues();
       for (let i = 1; i < leaveData.length; i++) {
-        const rowTicketId = String(leaveData[i][0] || '').trim().toUpperCase();
-        const reqTeacherCode = String(leaveData[i][1] || '').trim().toLowerCase();
-        const reqTeacherName = String(leaveData[i][2] || '').trim();
+        const rowTicketId = upper_(leaveData[i][0]);
+        const reqTeacherCode = text_(leaveData[i][1]).toLowerCase();
+        const reqTeacherName = text_(leaveData[i][2]);
         const rowDateNorm = normalizeDateStr(leaveData[i][8]);
-        const rowSessionNorm = String(leaveData[i][9] || 'Sáng').trim().toLowerCase();
-        const rowClass = String(leaveData[i][10] || '').trim();
+        const rowSessionNorm = (text_(leaveData[i][9]) || 'Sáng').toLowerCase();
+        const rowClass = text_(leaveData[i][10]);
         const rowPeriodNum = Number(leaveData[i][11]) || 0;
-        const subTeacher = String(leaveData[i][14] || '').trim();
-        const rowStatus = String(leaveData[i][17] || '').trim().toUpperCase();
-        if (rowStatus === 'REJECTED' || rowStatus === 'CANCELLED' || rowStatus === 'ĐÃ HỦY') continue;
+        const subTeacher = text_(leaveData[i][14]);
+        const rowStatus = upper_(leaveData[i][17]);
+        if (['REJECTED', 'CANCELLED', 'ĐÃ HỦY'].includes(rowStatus)) continue;
 
         if (subTeacher && staffMap[subTeacher.toLowerCase()]) {
           const canonicalSubName = staffMap[subTeacher.toLowerCase()].name;
@@ -1585,53 +1603,46 @@ function GoiYDayThayThongMinh(leaveDate, periodTKB, session, targetClass, target
 
         if (isSameSlot) {
           if (reqTeacherName && staffMap[reqTeacherName.toLowerCase()]) {
-            const absentKey = staffMap[reqTeacherName.toLowerCase()].name.toLowerCase();
-            busyByLichNghi[absentKey] = 'Đang có đơn xin nghỉ tiết này (Lớp ' + rowClass + ')';
+            busyByLichNghi[staffMap[reqTeacherName.toLowerCase()].name.toLowerCase()] =
+              'Đang có đơn xin nghỉ tiết này (Lớp ' + rowClass + ')';
           } else if (reqTeacherCode && staffMap[reqTeacherCode]) {
-            const absentKeyByCode = staffMap[reqTeacherCode].name.toLowerCase();
-            busyByLichNghi[absentKeyByCode] = 'Đang có đơn xin nghỉ tiết này (Lớp ' + rowClass + ')';
+            busyByLichNghi[staffMap[reqTeacherCode].name.toLowerCase()] =
+              'Đang có đơn xin nghỉ tiết này (Lớp ' + rowClass + ')';
           }
 
           const isCurrentEditingSlot = currentTicketNorm && rowTicketId === currentTicketNorm &&
-            String(rowClass).toLowerCase() === String(targetClass || '').trim().toLowerCase();
+            rowClass.toLowerCase() === text_(targetClass).toLowerCase();
 
           if (subTeacher && !isCurrentEditingSlot) {
-            if (staffMap[subTeacher.toLowerCase()]) {
-              const subKey = staffMap[subTeacher.toLowerCase()].name.toLowerCase();
-              busyByLichNghi[subKey] = 'Đã xếp dạy thay Lớp ' + rowClass + ' (Đơn ' + rowTicketId + ')';
-            } else {
-              busyByLichNghi[subTeacher.toLowerCase()] = 'Đã xếp dạy thay Lớp ' + rowClass + ' (Đơn ' + rowTicketId + ')';
-            }
+            const subKey = staffMap[subTeacher.toLowerCase()]
+              ? staffMap[subTeacher.toLowerCase()].name.toLowerCase()
+              : subTeacher.toLowerCase();
+            busyByLichNghi[subKey] = 'Đã xếp dạy thay Lớp ' + rowClass + ' (Đơn ' + rowTicketId + ')';
           }
         }
       }
     }
 
     const d = parseApiDate_(leaveDate);
-    if (!d) return { group1: [], group2: [], busySubList: [] };
-    const dayOfWeekNum = d.getDay();
-    if (isNaN(dayOfWeekNum) || dayOfWeekNum === 0) return { group1: [], group2: [], busySubList: [] };
-    const targetDayNum = dayOfWeekNum + 1;
+    if (!d || d.getDay() === 0) return { group1: [], group2: [], busySubList: [] };
+    const targetDayNum = d.getDay() + 1;
 
     const tkbData = sheetTKB.getDataRange().getValues();
     const tkbHeaders = tkbData[0];
+    const cleanTargetClass = normalizeClassKey_(targetClass);
 
-    function normalizeClassName(name) {
-      return String(name || '').trim().toLowerCase().replace(/lớp/g, '').replace(/[^a-z0-9]/g, '');
-    }
-    const cleanTargetClass = normalizeClassName(targetClass);
     let classColIndex = -1;
     for (let j = 2; j < tkbHeaders.length; j++) {
-      if (normalizeClassName(tkbHeaders[j]) === cleanTargetClass) { classColIndex = j; break; }
+      if (normalizeClassKey_(tkbHeaders[j]) === cleanTargetClass) { classColIndex = j; break; }
     }
     if (classColIndex === -1) return { group1: [], group2: [], busySubList: [] };
 
     const teachersTeachingThisClass = new Set();
     for (let i = 1; i < tkbData.length; i++) {
-      const cellVal = String(tkbData[i][classColIndex] || '').trim();
+      const cellVal = text_(tkbData[i][classColIndex]);
       if (cellVal) {
         const lastHyphen = cellVal.lastIndexOf('-');
-        const tCode = lastHyphen !== -1 ? cellVal.substring(lastHyphen + 1).trim().toLowerCase() : cellVal.trim().toLowerCase();
+        const tCode = (lastHyphen !== -1 ? cellVal.substring(lastHyphen + 1) : cellVal).trim().toLowerCase();
         if (staffMap[tCode]) teachersTeachingThisClass.add(staffMap[tCode].name);
       }
     }
@@ -1639,14 +1650,14 @@ function GoiYDayThayThongMinh(leaveDate, periodTKB, session, targetClass, target
     const busyOnTKB = new Set();
     let currentThu = 0;
     for (let i = 1; i < tkbData.length; i++) {
-      const colA = String(tkbData[i][0] || '').trim();
-      const colB = String(tkbData[i][1] || '').trim();
+      const colA = text_(tkbData[i][0]);
+      const colB = text_(tkbData[i][1]);
       if (colA !== '') {
         const matchThu = colA.replace(/\D/g, '');
         if (matchThu) currentThu = parseInt(matchThu, 10);
       }
       if (currentThu === targetDayNum) {
-        const pNum = parseInt(colB.replace(/\D/g, '')) || 0;
+        const pNum = parseInt(colB.replace(/\D/g, ''), 10) || 0;
         const rowSession = pNum <= 5 ? 'sáng' : 'chiều';
         const normalizedPNum = pNum > 5 ? pNum - 5 : pNum;
         const isMatchingPeriod = (pNum === targetPeriodNum && (targetPeriodNum > 5 || rowSession === targetSessionNorm)) ||
@@ -1654,10 +1665,10 @@ function GoiYDayThayThongMinh(leaveDate, periodTKB, session, targetClass, target
           (rowSession === targetSessionNorm && normalizedPNum === targetPeriodNum);
         if (isMatchingPeriod) {
           for (let j = 2; j < tkbHeaders.length; j++) {
-            const cellVal = String(tkbData[i][j] || '').trim();
+            const cellVal = text_(tkbData[i][j]);
             if (cellVal) {
               const lastHyphen = cellVal.lastIndexOf('-');
-              const tCode = lastHyphen !== -1 ? cellVal.substring(lastHyphen + 1).trim().toLowerCase() : cellVal.trim().toLowerCase();
+              const tCode = (lastHyphen !== -1 ? cellVal.substring(lastHyphen + 1) : cellVal).trim().toLowerCase();
               if (staffMap[tCode]) busyOnTKB.add(staffMap[tCode].name.toLowerCase());
             }
           }
@@ -1665,23 +1676,13 @@ function GoiYDayThayThongMinh(leaveDate, periodTKB, session, targetClass, target
       }
     }
 
-    function normalizeSub(sub) {
-      if (!sub) return '';
-      sub = String(sub).trim().toLowerCase();
-      if (sub === 'lí' || sub === 'lý' || sub === 'vật lý' || sub === 'vật lí') return 'ly';
-      if (sub === 'toán' || sub === 'toán học') return 'toan';
-      if (sub === 'ngữ văn' || sub === 'văn') return 'van';
-      if (sub === 'tiếng anh' || sub === 'anh') return 'anh';
-      return sub;
-    }
     const group1_ClassFree = [], group2_SubjectFree = [], busySubList = [];
-    const cleanTargetSubject = normalizeSub(targetSubject);
+    const cleanTargetSubject = normalizeSubjectKey_(targetSubject);
     staffList.forEach(s => {
       const nameKey = s.name.toLowerCase();
       const isFreeOnTKB = !busyOnTKB.has(nameKey);
       const lichNghiBusyReason = busyByLichNghi[nameKey];
-      const sSubjectClean = normalizeSub(s.subject);
-      const isSameSubject = (cleanTargetSubject && sSubjectClean === cleanTargetSubject);
+      const isSameSubject = !!(cleanTargetSubject && normalizeSubjectKey_(s.subject) === cleanTargetSubject);
       const isTeachingTargetClass = teachersTeachingThisClass.has(s.name);
       if (isFreeOnTKB && !lichNghiBusyReason) {
         const candidate = { name: s.name, subject: s.subject, subCount: subCounts[s.name] || 0, status: 'FREE' };
@@ -1695,6 +1696,7 @@ function GoiYDayThayThongMinh(leaveDate, periodTKB, session, targetClass, target
         });
       }
     });
+
     const sortBySubCount = (a, b) => a.subCount - b.subCount;
     group1_ClassFree.sort(sortBySubCount);
     group2_SubjectFree.sort(sortBySubCount);
@@ -1711,78 +1713,65 @@ function GoiYDayBu(teacherACode, teacherBName, leaveDate, targetClass, targetSub
     const staffSheet = sheet_(SHEETS.STAFF) || sheet_('staff');
     if (!sheetTKB || !staffSheet) return 'Chưa dạy bù';
 
-    function normalizeSub(sub) {
-      if (!sub) return '';
-      sub = String(sub).trim().toLowerCase();
-      if (sub === 'lí' || sub === 'lý' || sub === 'vật lý' || sub === 'vật lí') return 'ly';
-      if (sub === 'toán' || sub === 'toán học') return 'toan';
-      if (sub === 'ngữ văn' || sub === 'văn') return 'van';
-      if (sub === 'tiếng anh' || sub === 'anh' || sub === 'ngoại ngữ') return 'anh';
-      if (sub === 'hóa' || sub === 'hoá' || sub === 'hóa học') return 'hoa';
-      if (sub === 'sinh' || sub === 'sinh học') return 'sinh';
-      if (sub === 'sử' || sub === 'lịch sử') return 'su';
-      if (sub === 'địa' || sub === 'địa lí' || sub === 'địa lý') return 'dia';
-      return sub;
-    }
-    function normalizeClassName(name) {
-      return String(name || '').trim().toLowerCase().replace(/lớp/g, '').replace(/[^a-z0-9]/g, '');
-    }
-
     const staffData = staffSheet.getDataRange().getValues();
     let teacherBCode = '', teacherBSubject = '', teacherASubject = '';
     for (let i = 1; i < staffData.length; i++) {
-      const code = String(staffData[i][0] || '').trim();
-      const name = String(staffData[i][1] || '').trim();
-      const subj = String(staffData[i][3] || '').trim();
-      if (name.toLowerCase() === String(teacherBName || '').trim().toLowerCase()) {
-        teacherBCode = code; teacherBSubject = subj;
+      const code = text_(staffData[i][0]);
+      const name = text_(staffData[i][1]);
+      const subj = text_(staffData[i][3]);
+      if (name.toLowerCase() === text_(teacherBName).toLowerCase()) {
+        teacherBCode = code;
+        teacherBSubject = subj;
       }
-      if (code.toUpperCase() === String(teacherACode || '').trim().toUpperCase()) {
+      if (upper_(code) === upper_(teacherACode)) {
         teacherASubject = subj;
       }
     }
     if (!teacherBCode) return 'Chưa dạy bù';
-    const cleanTargetSub = normalizeSub(targetSubject || teacherASubject || teacherBSubject);
 
+    const cleanTargetSub = normalizeSubjectKey_(targetSubject || teacherASubject || teacherBSubject);
     const tkbData = sheetTKB.getDataRange().getValues();
     const tkbHeaders = tkbData[0];
-    const cleanTargetClass = normalizeClassName(targetClass);
+    const cleanTargetClass = normalizeClassKey_(targetClass);
     const targetGradeMatch = cleanTargetClass.match(/^\d+/);
     const targetGrade = targetGradeMatch ? targetGradeMatch[0] : '';
 
     let classColIndex = -1;
     for (let j = 2; j < tkbHeaders.length; j++) {
-      if (normalizeClassName(tkbHeaders[j]) === cleanTargetClass) { classColIndex = j; break; }
+      if (normalizeClassKey_(tkbHeaders[j]) === cleanTargetClass) { classColIndex = j; break; }
     }
+
     let currentThu = '';
     const scheduleB_SameClass = [], scheduleB_SameSubject = [], scheduleA_busy = {};
     for (let i = 1; i < tkbData.length; i++) {
-      const colA = String(tkbData[i][0] || '').trim();
-      const colB = String(tkbData[i][1] || '').trim();
+      const colA = text_(tkbData[i][0]);
+      const colB = text_(tkbData[i][1]);
       if (colA !== '') {
         const matchThu = colA.replace(/\D/g, '');
         currentThu = matchThu ? matchThu : colA;
       }
-      const periodNum = parseInt(colB.replace(/\D/g, '')) || 0;
+      const periodNum = parseInt(colB.replace(/\D/g, ''), 10) || 0;
       if (!currentThu || !periodNum) continue;
+
       for (let j = 2; j < tkbHeaders.length; j++) {
-        const cellVal = String(tkbData[i][j] || '').trim();
+        const cellVal = text_(tkbData[i][j]);
         if (!cellVal) continue;
         const lastHyphen = cellVal.lastIndexOf('-');
         if (lastHyphen === -1) continue;
         const cellSubject = cellVal.substring(0, lastHyphen).trim();
         const tCode = cellVal.substring(lastHyphen + 1).trim();
-        const classNameHeader = String(tkbHeaders[j] || '').trim();
-        if (tCode.toUpperCase() === String(teacherACode || '').trim().toUpperCase()) {
+        const classNameHeader = text_(tkbHeaders[j]);
+
+        if (upper_(tCode) === upper_(teacherACode)) {
           scheduleA_busy[currentThu + '_' + periodNum] = true;
         }
-        if (tCode.toUpperCase() === teacherBCode.toUpperCase()) {
+        if (upper_(tCode) === upper_(teacherBCode)) {
           if (j === classColIndex) {
             scheduleB_SameClass.push({ thu: currentThu, tiet: periodNum, lop: classNameHeader, mon: cellSubject });
           } else {
-            const isSameSub = !cleanTargetSub || (normalizeSub(cellSubject) === cleanTargetSub);
+            const isSameSub = !cleanTargetSub || (normalizeSubjectKey_(cellSubject) === cleanTargetSub);
             if (isSameSub) {
-              const clsNorm = normalizeClassName(classNameHeader);
+              const clsNorm = normalizeClassKey_(classNameHeader);
               const isSameGrade = targetGrade && clsNorm.indexOf(targetGrade) === 0;
               scheduleB_SameSubject.push({
                 thu: currentThu, tiet: periodNum, lop: classNameHeader, mon: cellSubject,
@@ -1793,20 +1782,21 @@ function GoiYDayBu(teacherACode, teacherBName, leaveDate, targetClass, targetSub
         }
       }
     }
+
     for (const slot1 of scheduleB_SameClass) {
-      const key1 = slot1.thu + '_' + slot1.tiet;
-      if (!scheduleA_busy[key1]) {
+      if (!scheduleA_busy[slot1.thu + '_' + slot1.tiet]) {
         const thuDisp1 = /^\d+$/.test(String(slot1.thu)) ? ('Thứ ' + slot1.thu) : slot1.thu;
         return thuDisp1 + ' (Tiết ' + slot1.tiet + ', Lớp ' + slot1.lop + ')';
       }
     }
+
     scheduleB_SameSubject.sort((a, b) => {
       if (b.sameGrade !== a.sameGrade) return b.sameGrade - a.sameGrade;
-      return (parseInt(a.thu) || 0) - (parseInt(b.thu) || 0) || (a.tiet - b.tiet);
+      return (parseInt(a.thu, 10) || 0) - (parseInt(b.thu, 10) || 0) || (a.tiet - b.tiet);
     });
+
     for (const slot2 of scheduleB_SameSubject) {
-      const key2 = slot2.thu + '_' + slot2.tiet;
-      if (!scheduleA_busy[key2]) {
+      if (!scheduleA_busy[slot2.thu + '_' + slot2.tiet]) {
         const thuDisp2 = /^\d+$/.test(String(slot2.thu)) ? ('Thứ ' + slot2.thu) : slot2.thu;
         return thuDisp2 + ' (Tiết ' + slot2.tiet + ', Lớp ' + slot2.lop + ' - Môn ' + slot2.mon + ')';
       }
@@ -1872,7 +1862,7 @@ function getStudentViolations_(identity, filters) {
     if (name && !student.toLowerCase().includes(name)) return;
 
     const key = dayKeyFromValue_(row[1]);
-    if (hasDateFilter && !key) { excluded++; return; }   // ngày không đọc được: báo cho người dùng, không bỏ im lặng
+    if (hasDateFilter && !key) { excluded++; return; }
     if (fromKey && key < fromKey) return;
     if (toKey && key > toKey) return;
 
@@ -1919,7 +1909,6 @@ function saveViolation_(identity, data) {
     return { success: false, error: 'Ngày vi phạm không được ở tương lai.' };
   }
 
-  // Chống ghi trùng: cùng học sinh, cùng ngày, cùng tập lỗi (ví dụ bấm Lưu hai lần).
   const wanted = validTypes.filter(t => selected.includes(t)).join('|');
   const existing = targetSheet.getDataRange().getValues().slice(1);
   const duplicate = existing.some(r => {
@@ -1960,7 +1949,6 @@ function getDiscipline_(identity) {
 function saveDiscipline_(identity, data) {
   const className = text_(data.class);
   const studentName = text_(data.student);
-  // Kiểm tra quyền TRƯỚC khi tra cứu học sinh, để không lộ việc học sinh có tồn tại hay không.
   const canWriteAll = identity.permissions.includes(PERMISSIONS.STUDENT_WRITE_ALL);
   const homeroom = text_(identity.homeroom).toLowerCase();
   if (!canWriteAll && (!homeroom || className.toLowerCase() !== homeroom)) {
@@ -1979,8 +1967,8 @@ function saveDiscipline_(identity, data) {
   if (!content || !Number.isFinite(points) || Math.abs(points) > 100) {
     return { success: false, error: 'Nội dung hoặc điểm nề nếp chưa hợp lệ.' };
   }
-  const sh = getSheetOrCreate_(SHEETS.DISCIPLINE,
-    ['Ngày', 'Mã HS', 'Lớp', 'Họ tên', 'Nội dung', 'Điểm', 'Người ghi nhận']);
+
+  const sh = getSheetOrCreate_(SHEETS.DISCIPLINE, ['Ngày', 'Mã HS', 'Lớp', 'Họ tên', 'Nội dung', 'Điểm', 'Người ghi nhận']);
   sh.appendRow([new Date(), text_(students[0][0]), className, studentName, content, points, identity.name]);
   SpreadsheetApp.flush();
   return { success: true, message: 'Đã lưu ghi nhận nề nếp.' };
@@ -1989,18 +1977,7 @@ function saveDiscipline_(identity, data) {
 
 // ===================== 10_Plan.gs =====================
 function getPlanFolder_(folderName) {
-  const sheetId = SpreadsheetApp.getActiveSpreadsheet().getId();
-  const sheetFile = DriveApp.getFileById(sheetId);
-
-  const parents = sheetFile.getParents();
-  const parentFolder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
-
-  const matchingFolders = parentFolder.getFoldersByName(folderName);
-  if (matchingFolders.hasNext()) {
-    return matchingFolders.next();
-  }
-
-  return parentFolder.createFolder(folderName);
+  return getOrCreateFolderBesideSheet_(folderName);
 }
 
 function getActionPlan_() {
@@ -2028,23 +2005,23 @@ function getActionPlan_() {
   return {
     success: true,
     months: plans.filter(p => p.type === 'month'),
-    weeks:  plans.filter(p => p.type === 'week')
+    weeks: plans.filter(p => p.type === 'week')
   };
 }
 
 function uploadActionPlan_(data) {
   const type = text_(data.type);
-  let id = text_(data.id);
+  let id = upper_(data.id);
   const periodNum = Number(data.periodNum) || 0;
   const planTitle = sanitizeText_(data.title, 200);
   const fileName = text_(data.fileName);
+
   if (id && !/^[MW]-\d{1,4}$/i.test(id)) {
     return { success: false, error: 'Mã kế hoạch không hợp lệ.' };
   }
-  id = id.toUpperCase();
-  const base64 = text_(data.fileData).split(',').pop();
-  const maxBase64Length = Math.ceil((CONFIG.MAX_FILE_BYTES) / 3) * 4;
 
+  const base64 = text_(data.fileData).split(',').pop();
+  const maxBase64Length = Math.ceil(CONFIG.MAX_FILE_BYTES / 3) * 4;
   if (!['month', 'week'].includes(type) || !fileName.toLowerCase().endsWith('.pdf') ||
       !base64 || base64.length > maxBase64Length) {
     return { success: false, error: 'Chỉ nhận tệp PDF hợp lệ dưới 10 MB.' };
@@ -2052,6 +2029,7 @@ function uploadActionPlan_(data) {
   if (!periodNum || !planTitle) {
     return { success: false, error: 'Vui lòng nhập đầy đủ Tháng/Tuần và Tên kế hoạch.' };
   }
+
   const sh = sheet_(SHEETS.PLAN);
   if (!sh) return { success: false, error: 'Thiếu sheet KeHoach.' };
 
@@ -2059,29 +2037,28 @@ function uploadActionPlan_(data) {
   if (bytes.length < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46) {
     return { success: false, error: 'Nội dung tải lên không phải định dạng PDF chuẩn.' };
   }
-  // PDF hợp lệ luôn kết thúc bằng %%EOF; file bị cắt cụt sẽ không mở được.
   const tail = Utilities.newBlob(bytes.slice(Math.max(0, bytes.length - 4096))).getDataAsString();
   if (tail.indexOf('%%EOF') === -1) {
     return { success: false, error: 'Tệp PDF bị hỏng hoặc không đầy đủ (thiếu phần kết thúc).' };
   }
-  const folderName = type === 'month' ? 'KH THANG' : 'KH TUAN';
-  const targetFolder = getPlanFolder_(folderName);
+
+  const folderName = type === 'month' ? CONFIG.PLAN_MONTH_FOLDER : CONFIG.PLAN_WEEK_FOLDER;
   const safeName = safeFileName_(fileName, 120);
-  const file = targetFolder.createFile(Utilities.newBlob(bytes, 'application/pdf', safeName));
+  const file = getPlanFolder_(folderName).createFile(Utilities.newBlob(bytes, 'application/pdf', safeName));
 
   const rows = sh.getDataRange().getValues();
   let index = -1;
   if (id) {
-    index = rows.findIndex((row, rowIndex) =>
-      rowIndex > 0 && text_(row[0]) === id && text_(row[1]) === type);
+    index = rows.findIndex((row, rowIndex) => rowIndex > 0 && text_(row[0]) === id && text_(row[1]) === type);
   }
+
   const now = new Date();
   if (index < 1) {
     if (!id) {
       const prefix = type === 'month' ? 'M-' : 'W-';
       let maxNum = 0;
       rows.slice(1).forEach(r => {
-        const rId = text_(r[0]).toUpperCase();
+        const rId = upper_(r[0]);
         if (rId.startsWith(prefix)) {
           const n = parseInt(rId.replace(/\D/g, ''), 10);
           if (n > maxNum) maxNum = n;
@@ -2093,8 +2070,11 @@ function uploadActionPlan_(data) {
   } else {
     const previousId = text_(rows[index][5]);
     sh.getRange(index + 1, 3, 1, 5).setValues([[periodNum, planTitle, safeName, file.getId(), now]]);
-    if (previousId) { try { DriveApp.getFileById(previousId).setTrashed(true); } catch (e) {} }
+    if (previousId) {
+      try { DriveApp.getFileById(previousId).setTrashed(true); } catch (e) {}
+    }
   }
+
   SpreadsheetApp.flush();
   return {
     success: true,
@@ -2113,14 +2093,14 @@ function getActionPlanFile_(data) {
   const id = text_(data.id);
   const sh = sheet_(SHEETS.PLAN);
   if (!sh || sh.getLastRow() < 2) throw new Error('Không tìm thấy dữ liệu trong sheet KeHoach.');
-  const rows = sh.getDataRange().getValues();
-  const targetRow = rows.slice(1).find(r =>
-    text_(r[0]) === id && (!type || text_(r[1]) === type));
+
+  const targetRow = sh.getDataRange().getValues().slice(1)
+    .find(r => text_(r[0]) === id && (!type || text_(r[1]) === type));
   if (!targetRow || !text_(targetRow[5])) {
     throw new Error('Kế hoạch này chưa có tệp đính kèm trên Google Drive.');
   }
-  const fileId = text_(targetRow[5]);
-  const file = DriveApp.getFileById(fileId);
+
+  const file = DriveApp.getFileById(text_(targetRow[5]));
   const blob = file.getBlob();
   return {
     success: true,
@@ -2133,76 +2113,70 @@ function getActionPlanFile_(data) {
 // ===================== 11_InitialData.gs =====================
 function getInitialData(identity) {
   const ss = getSS_();
-  const sheetKho = ss.getSheetByName(SHEETS.KPI_WAREHOUSE) || ss.getSheetByName('kho KPI');
+  const sheetKho = kpiWarehouseSheet_();
   const tasks = [];
   if (sheetKho) {
-    const rawKho = sheetKho.getDataRange().getValues();
-    for (let i = 1; i < rawKho.length; i++) {   // dòng 0 là tiêu đề
-      const id = text_(rawKho[i][0]);
-      if (id && !id.toUpperCase().includes('MÃ VIỆC') && !id.toUpperCase().includes('BẢNG')) {
+    sheetKho.getDataRange().getValues().slice(1).forEach(row => {
+      const id = text_(row[0]);
+      if (id && !upper_(id).includes('MÃ VIỆC') && !upper_(id).includes('BẢNG')) {
         tasks.push({
           id: id,
-          title: text_(rawKho[i][1]),
-          desc: text_(rawKho[i][2]),
-          score: Number(rawKho[i][3]) || 0,
-          deadline: formatSheetDate_(rawKho[i][4]),
-          quota: Number(rawKho[i][5]) || 0,
-          status: text_(rawKho[i][6]) || STATUS.KPI_TODO,
-          creatorName: text_(rawKho[i][7]) || 'Ban Giám Hiệu'
+          title: text_(row[1]),
+          desc: text_(row[2]),
+          score: Number(row[3]) || 0,
+          deadline: formatSheetDate_(row[4]),
+          quota: Number(row[5]) || 0,
+          status: text_(row[6]) || STATUS.KPI_TODO,
+          creatorName: text_(row[7]) || 'Ban Giám Hiệu'
         });
       }
-    }
+    });
   }
 
   const sheetData = ss.getSheetByName(SHEETS.KPI_DATA);
   const registrations = [];
   if (sheetData) {
-    const rawData = sheetData.getDataRange().getValues();
-    for (let i = 1; i < rawData.length; i++) {
-      if (rawData[i][0] && rawData[i][1] &&
-          (!identity || identity.permissions.includes(PERMISSIONS.KPI_READ_ALL) ||
-           text_(rawData[i][1]).toUpperCase() === identity.code.toUpperCase())) {
+    const canReadAllKpi = !identity || identity.permissions.includes(PERMISSIONS.KPI_READ_ALL);
+    const myCode = identity ? upper_(identity.code) : '';
+    sheetData.getDataRange().getValues().forEach((row, i) => {
+      if (i === 0) return;
+      if (row[0] && row[1] && (canReadAllKpi || upper_(row[1]) === myCode)) {
         registrations.push({
           rowIndex: i + 1,
-          taskId: String(rawData[i][0]).trim(),
-          teacherCode: String(rawData[i][1]).trim(),
-          teacherName: String(rawData[i][2] || '').trim(),
-          level: String(rawData[i][3] || STATUS.KPI_DOING).trim(),
-          baseScore: Number(rawData[i][4]) || 0,
-          finalScore: (rawData[i][5] !== '' && rawData[i][5] !== null && rawData[i][5] !== undefined)
-            ? Number(rawData[i][5]) : null,
-          evidence: String(rawData[i][6] || '').trim()
+          taskId: text_(row[0]),
+          teacherCode: text_(row[1]),
+          teacherName: text_(row[2]),
+          level: text_(row[3]) || STATUS.KPI_DOING,
+          baseScore: Number(row[4]) || 0,
+          finalScore: (row[5] !== '' && row[5] !== null && row[5] !== undefined) ? Number(row[5]) : null,
+          evidence: text_(row[6])
         });
       }
-    }
+    });
   }
 
   const sheetNS = ss.getSheetByName(SHEETS.STAFF);
   const staff = [];
   if (sheetNS) {
-    const rawNS = sheetNS.getDataRange().getValues();
     const isBgh = identity.permissions.includes(PERMISSIONS.KPI_READ_ALL);
-    for (let i = 2; i < rawNS.length; i++) {
-      if (rawNS[i][0]) {
-        const pos = String(rawNS[i][5] || '').trim();
-        const posU = pos.toUpperCase();
-        const isBghStaff = /BGH|HIỆU TRƯỞNG|PHT|PHÓ HIỆU TRƯỞNG/.test(posU);
-        // Email và lớp chủ nhiệm của người khác chỉ BGH được thấy.
-        const code = String(rawNS[i][0]).trim();
-        staff.push({
-          code: code,
-          name: String(rawNS[i][1] || '').trim(),
-          email: isBgh ? String(rawNS[i][2] || '').trim().toLowerCase() : '',
-          subject: String(rawNS[i][3] || '').trim(),
-          group: String(rawNS[i][4] || '').trim(),
-          department: String(rawNS[i][4] || '').trim(),
-          role: isBghStaff ? 'BGH' : (pos || 'GV'),
-          position: pos,
-          isTTCM: /TTCM|TỔ TRƯỞNG/.test(posU),
-          homeroom: (isBgh || code === identity.code) ? String(rawNS[i][6] || '').trim() : ''
-        });
-      }
-    }
+    sheetNS.getDataRange().getValues().slice(2).forEach(row => {
+      if (!row[0]) return;
+      const code = text_(row[0]);
+      const pos = text_(row[5]);
+      const isBghStaff = isBghPosition_(pos);
+      staff.push({
+        code: code,
+        name: text_(row[1]),
+        email: isBgh ? text_(row[2]).toLowerCase() : '',
+        subject: text_(row[3]),
+        group: text_(row[4]),
+        department: text_(row[4]),
+        role: isBghStaff ? 'BGH' : (pos || 'GV'),
+        position: pos,
+        isTTCM: isTtcmPosition_(pos),
+        homeroom: (isBgh || code === identity.code) ? text_(row[6]) : ''
+      });
+    });
   }
 
   const violationHeader = (sheetRows_(SHEETS.VIOLATIONS)[0]) || [];
@@ -2238,24 +2212,11 @@ function getInitialData_(identity, clientVersion) {
 
 // ===================== 12_Maintenance.gs =====================
 function isWriteMaintenance_() {
-  const sh = getSheetOrCreate_(SHEETS.META, ['Key', 'Value']);
-  const rows = sh.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (text_(rows[i][0]) === META_MAINT_KEY) return text_(rows[i][1]) === 'true';
-  }
-  return false;
+  return text_(getMetaValue_(META_MAINT_KEY, 'false')) === 'true';
 }
 
 function setWriteMaintenance_(on) {
-  const sh = getSheetOrCreate_(SHEETS.META, ['Key', 'Value']);
-  const rows = sh.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (text_(rows[i][0]) === META_MAINT_KEY) {
-      sh.getRange(i + 1, 2).setValue(on ? 'true' : 'false');
-      return;
-    }
-  }
-  sh.appendRow([META_MAINT_KEY, on ? 'true' : 'false']);
+  setMetaValue_(META_MAINT_KEY, on ? 'true' : 'false');
 }
 
 function scheduledMaintenanceWindow() {
@@ -2276,7 +2237,6 @@ function scheduledMaintenanceWindow() {
 // ===================== 13_Setup.gs =====================
 function setupAll() {
   const props = PropertiesService.getScriptProperties();
-  // SPREADSHEET_ID: chỉ điền nếu chưa có. CLIENT_ID KHÔNG được hardcode: phải khớp với biến môi trường CLIENT_ID lúc build frontend.
   if (!props.getProperty('SPREADSHEET_ID')) {
     props.setProperty('SPREADSHEET_ID', '1qJyIXs80N_ds-lqsKoWYLgY63l86vnPZp7UX1-6Hg54');
   }
@@ -2287,19 +2247,14 @@ function setupAll() {
     throw new Error('Chưa cấu hình SYSTEM_SPREADSHEET_ID. Tạo một file Google Sheets trống (chỉ backend dùng), rồi dán ID vào Script Properties.');
   }
   ensureSheet_(SHEETS.META, ['Key', 'Value']);
-  systemSheetOrCreate_(SHEETS.AUDIT, AUDIT_HEADERS_);   // AuditLog ở file hệ thống
-  ensureSessionSheet_();                                // Sessions ở file hệ thống
+  systemSheetOrCreate_(SHEETS.AUDIT, AUDIT_HEADERS_);
+  ensureSessionSheet_();
   installTriggers();
   Logger.log('✅ Setup xong. CLIENT_ID = ' + props.getProperty('CLIENT_ID'));
 }
 
 function ensureSheet_(name, headers) {
-  let sh = getSS_().getSheetByName(name);
-  if (!sh) {
-    sh = getSS_().insertSheet(name);
-    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
-  }
-  return sh;
+  return getSheetOrCreate_(name, headers);
 }
 
 function installTriggers() {
@@ -2308,16 +2263,11 @@ function installTriggers() {
     if (managed.includes(t.getHandlerFunction())) ScriptApp.deleteTrigger(t);
   });
 
-  ScriptApp.newTrigger('backupDaily_')
-    .timeBased().atHour(0).nearMinute(5).everyDays(1).create();
-
+  ScriptApp.newTrigger('backupDaily_').timeBased().atHour(0).nearMinute(5).everyDays(1).create();
   if (CONFIG.MAINTENANCE_ENABLED) {
-    ScriptApp.newTrigger('scheduledMaintenanceWindow')
-    .timeBased().atHour(0).nearMinute(0).everyDays(1).create();
+    ScriptApp.newTrigger('scheduledMaintenanceWindow').timeBased().atHour(0).nearMinute(0).everyDays(1).create();
   }
-
-  ScriptApp.newTrigger('cleanupExpiredSessions_')
-    .timeBased().atHour(2).nearMinute(0).everyDays(1).create();
+  ScriptApp.newTrigger('cleanupExpiredSessions_').timeBased().atHour(2).nearMinute(0).everyDays(1).create();
 
   Logger.log('✅ Triggers đã được cài.');
 }
@@ -2328,38 +2278,22 @@ function testBackupNow() {
 }
 
 function testAuditNow() {
-  const identity = {
-    email: 'test@x', code: 'TEST', name: 'Test'
-  };
-  appendAudit_(identity, 'test', 'SheetX', 'key1', null, { ok: true }, 'req-test', 0);
+  appendAudit_({ email: 'test@x', code: 'TEST', name: 'Test' }, 'test', 'SheetX', 'key1', null, { ok: true }, 'req-test', 0);
   Logger.log('✅ Test audit xong. Xem sheet AuditLog.');
 }
 
 
 // ===================== 14_Session.gs =====================
-// 14_Session.gs — phiên đăng nhập (v2)
-//
-// Quy tắc:
-// 1. Mỗi tài khoản chỉ có MỘT phiên. Đăng nhập mới => xóa hẳn các phiên cũ và xóa khóa LIVE của chúng (kick ngay).
-// 2. Sheet Sessions chỉ lưu SHA-256 của refresh token. Không lưu token gốc. Không dùng cột Revoked:
-//    thu hồi = xóa dòng.
-// 3. Access token không lưu thô: khóa cache là SHA-256 của token. Mỗi phiên có khóa LIVE_<sid>;
-//    xóa khóa này là vô hiệu hóa mọi access token của phiên đó ngay lập tức.
-// 4. Refresh xoay vòng. Token vừa bị xoay được chấp nhận trong ROTATION_GRACE_SEC để trả về 'ROTATED'
-//    thay vì đăng xuất oan khi hai yêu cầu chạy gần nhau.
-
 const SESSION_CONFIG = {
-  ACCESS_TTL: 900,                 // 15 phút
-  REFRESH_TTL: 7 * 86400,          // 7 ngày, gia hạn mỗi lần làm mới (giữ hành vi cũ)
-  ROTATION_GRACE_SEC: 30,          // phải >= 30 (giới hạn của CacheService)
+  ACCESS_TTL: 900,
+  REFRESH_TTL: 7 * 86400,
+  ROTATION_GRACE_SEC: 30,
   SHEET: 'Sessions',
   HEADERS: ['RefreshTokenHash', 'Email', 'Code', 'CreatedAt', 'ExpiresAt', 'LastUsedAt', 'DeviceInfo', 'SessionId'],
 };
 
-// Chỉ số cột của sheet Sessions (khớp SESSION_CONFIG.HEADERS)
 const SCOL_ = { HASH: 0, EMAIL: 1, CODE: 2, CREATED: 3, EXPIRES: 4, LAST_USED: 5, DEVICE: 6, SID: 7 };
 
-// ---------- Tiện ích ----------
 function sessionError_(message, code) {
   const err = new Error(message);
   err.code = code || 'SESSION_INVALID';
@@ -2373,21 +2307,13 @@ function toMs_(v) {
 }
 
 function sessionCache_() { return CacheService.getScriptCache(); }
-function keyAccess_(accessToken) { return 'AT_' + sha256Hex_(accessToken); }   // không lưu token thô trong cache
+function keyAccess_(accessToken) { return 'AT_' + sha256Hex_(accessToken); }
 function keyLive_(sid) { return 'LIVE_' + sid; }
 function keyGrace_(refreshHash) { return 'GRACE_' + refreshHash; }
 
-function newRefreshToken_() {
-  return 'RT_' + Utilities.getUuid() + Utilities.getUuid().replace(/-/g, '');
-}
-function newAccessToken_() {
-  return 'AT_' + Utilities.getUuid() + Utilities.getUuid().replace(/-/g, '');
-}
+function newRefreshToken_() { return 'RT_' + Utilities.getUuid() + Utilities.getUuid().replace(/-/g, ''); }
+function newAccessToken_() { return 'AT_' + Utilities.getUuid() + Utilities.getUuid().replace(/-/g, ''); }
 
-// ---------- Sheet ----------
-// ---------- File HỆ THỐNG (Script Property SYSTEM_SPREADSHEET_ID) ----------
-// File này chỉ backend dùng: Sessions (token đã băm) và AuditLog (nhật ký).
-// Frontend không đọc file này. Không được trùng SPREADSHEET_ID (file dữ liệu nghiệp vụ).
 let cachedSystemSS_ = null;
 function getSystemSS_() {
   if (cachedSystemSS_) return cachedSystemSS_;
@@ -2398,24 +2324,15 @@ function getSystemSS_() {
   return cachedSystemSS_;
 }
 
-// Tab trong file hệ thống, tạo nếu chưa có (dùng cho AuditLog).
 function systemSheetOrCreate_(name, headers) {
-  const ss = getSystemSS_();
-  let sh = ss.getSheetByName(name);
-  if (!sh) {
-    sh = ss.insertSheet(name);
-    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
-  }
-  return sh;
+  return getOrCreateSheetInSS_(getSystemSS_(), name, headers);
 }
 
-// Đọc toàn bộ dữ liệu của một tab trong file hệ thống (mảng rỗng nếu tab trống).
 function systemRows_(name) {
   const sh = getSystemSS_().getSheetByName(name);
   return sh && sh.getLastRow() > 0 ? sh.getDataRange().getValues() : [];
 }
 
-// Dừng hẳn nếu sheet Sessions còn cấu trúc cũ: tránh ghi/đọc sai cột.
 function ensureSessionSheet_() {
   const ss = getSystemSS_();
   const width = SESSION_CONFIG.HEADERS.length;
@@ -2425,17 +2342,15 @@ function ensureSessionSheet_() {
     sh.getRange(1, 1, 1, width).setValues([SESSION_CONFIG.HEADERS]);
     return sh;
   }
-  if (sh.getMaxColumns() < width) {
-    throw sessionError_('Sheet Sessions chưa đúng cấu trúc. Chạy migrateSystemFileV2() từ editor.', 'CONFIG');
-  }
-  const head = sh.getRange(1, 1, 1, width).getValues()[0].map(text_).join('|');
+  const head = sh.getMaxColumns() >= width
+    ? sh.getRange(1, 1, 1, width).getValues()[0].map(text_).join('|')
+    : '';
   if (head !== SESSION_CONFIG.HEADERS.join('|')) {
     throw sessionError_('Sheet Sessions chưa đúng cấu trúc. Chạy migrateSystemFileV2() từ editor.', 'CONFIG');
   }
   return sh;
 }
 
-// Trả về [{row, rowNumber}] cho mọi dòng dữ liệu (bắt đầu từ dòng 2).
 function sessionRows_(sh) {
   const last = sh.getLastRow();
   if (last < 2) return [];
@@ -2443,18 +2358,18 @@ function sessionRows_(sh) {
     .map((row, i) => ({ row: row, rowNumber: i + 2 }));
 }
 
-// Xóa dòng từ dưới lên để chỉ số không bị lệch.
 function deleteSessionRows_(sh, rowNumbers) {
   rowNumbers.slice().sort((a, b) => b - a).forEach(n => sh.deleteRow(n));
 }
 
-// ---------- Cấp token ----------
 function issueAccessToken_(identity, sid) {
   const at = newAccessToken_();
   const cache = sessionCache_();
-  cache.put(keyAccess_(at),
+  cache.put(
+    keyAccess_(at),
     JSON.stringify({ sid: sid, identity: identity, exp: Date.now() + SESSION_CONFIG.ACCESS_TTL * 1000 }),
-    SESSION_CONFIG.ACCESS_TTL);
+    SESSION_CONFIG.ACCESS_TTL
+  );
   cache.put(keyLive_(sid), '1', SESSION_CONFIG.ACCESS_TTL);
   return at;
 }
@@ -2470,7 +2385,6 @@ function sessionResponse_(identity, accessToken, refreshToken) {
   };
 }
 
-// ---------- Đăng nhập: một tài khoản = một phiên ----------
 function createSession_(idToken, deviceInfo) {
   const identity = authenticateRequest_(idToken);
   const email = identity.email;
@@ -2481,7 +2395,6 @@ function createSession_(idToken, deviceInfo) {
     const sh = ensureSessionSheet_();
     const now = Date.now();
 
-    // Kick mọi phiên cũ của tài khoản này: xóa khóa LIVE trước, rồi xóa dòng.
     const previous = sessionRows_(sh).filter(r => text_(r.row[SCOL_.EMAIL]).toLowerCase() === email);
     previous.forEach(r => sessionCache_().remove(keyLive_(text_(r.row[SCOL_.SID]))));
     deleteSessionRows_(sh, previous.map(r => r.rowNumber));
@@ -2504,7 +2417,6 @@ function createSession_(idToken, deviceInfo) {
   }
 }
 
-// ---------- Làm mới: xoay vòng refresh token ----------
 function refreshSession_(refreshToken) {
   const token = text_(refreshToken);
   if (!token) throw sessionError_('Thiếu refresh token.');
@@ -2518,8 +2430,6 @@ function refreshSession_(refreshToken) {
     const hit = rows.find(r => text_(r.row[SCOL_.HASH]) === hash);
 
     if (!hit) {
-      // Token này vừa bị xoay và phiên vẫn còn: báo ROTATED để client đọc token mới từ bộ nhớ chung.
-      // Nếu phiên đã bị kick trong khoảng đó thì trả SESSION_INVALID.
       const graceSid = sessionCache_().get(keyGrace_(hash));
       const alive = !!graceSid && rows.some(r => text_(r.row[SCOL_.SID]) === graceSid);
       throw alive
@@ -2537,7 +2447,6 @@ function refreshSession_(refreshToken) {
       throw sessionError_('Phiên đã hết hạn, vui lòng đăng nhập lại.');
     }
 
-    // Dựng lại quyền từ sheet Nhân sự mỗi lần làm mới.
     const staff = findStaffByEmail_(email);
     if (!staff) {
       deleteSessionRows_(sh, [hit.rowNumber]);
@@ -2562,7 +2471,6 @@ function refreshSession_(refreshToken) {
   }
 }
 
-// ---------- Đăng xuất / thu hồi: xóa dòng, không đánh dấu ----------
 function revokeSession_(refreshToken) {
   const token = text_(refreshToken);
   if (!token) return { success: true };
@@ -2574,7 +2482,6 @@ function revokeSession_(refreshToken) {
     const sh = ensureSessionSheet_();
     const rows = sessionRows_(sh);
     const hit = rows.find(r => text_(r.row[SCOL_.HASH]) === hash);
-    // Token đã bị xoay trong vòng GRACE: vẫn tìm được phiên qua khóa GRACE.
     const sid = hit ? text_(hit.row[SCOL_.SID]) : (sessionCache_().get(keyGrace_(hash)) || '');
     if (sid) {
       deleteSessionRows_(sh, rows.filter(r => text_(r.row[SCOL_.SID]) === sid).map(r => r.rowNumber));
@@ -2587,7 +2494,6 @@ function revokeSession_(refreshToken) {
   }
 }
 
-// ---------- Dọn phiên hết hạn (chạy hằng ngày bằng trigger) ----------
 function cleanupExpiredSessions_() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return 0;
@@ -2603,7 +2509,6 @@ function cleanupExpiredSessions_() {
   }
 }
 
-// ---------- Xác thực access token (gọi mỗi request) ----------
 function validateAccessToken_(accessToken) {
   const at = text_(accessToken);
   if (!at) return null;
@@ -2614,19 +2519,10 @@ function validateAccessToken_(accessToken) {
   let entry;
   try { entry = JSON.parse(raw); } catch (e) { return null; }
   if (!entry || !entry.sid || entry.exp < Date.now()) return null;
-
-  // Phiên bị kick/đăng xuất thì khóa LIVE đã bị xóa => từ chối ngay.
-  // Nếu khóa LIVE chỉ bị cache loại bỏ (không phải kick) thì client sẽ làm mới và khóa được tạo lại.
   if (!cache.get(keyLive_(entry.sid))) return null;
   return entry.identity;
 }
 
-// ---------- Migration MỘT LẦN (chạy từ editor: Run > migrateSystemFileV2) ----------
-// Chạy lại được (idempotent). Không xóa tab nào; bạn tự xóa tab cũ sau khi kiểm tra.
-// 1) Sessions ở file hệ thống: chỉ tạo/đặt lại header khi sai cấu trúc. KHÔNG xóa phiên đang có.
-// 2) Làm trắng tab Sessions cũ trong file dữ liệu chính (token dạng rõ).
-//    Hệ quả: mọi người phải đăng nhập lại một lần.
-// 3) AuditLog: chuyển các dòng từ tab cũ sang file hệ thống, kiểm tra số dòng, rồi mới làm trắng tab cũ.
 function migrateSystemFileV2() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error('Hệ thống đang bận, thử lại sau.');
@@ -2634,11 +2530,11 @@ function migrateSystemFileV2() {
     const sys = getSystemSS_();
     const width = SESSION_CONFIG.HEADERS.length;
 
-    // 1) Sessions
     let sess = sys.getSheetByName(SESSION_CONFIG.SHEET);
     if (!sess) sess = sys.insertSheet(SESSION_CONFIG.SHEET);
     const head = sess.getMaxColumns() >= width
-      ? sess.getRange(1, 1, 1, width).getValues()[0].map(text_).join('|') : '';
+      ? sess.getRange(1, 1, 1, width).getValues()[0].map(text_).join('|')
+      : '';
     if (head !== SESSION_CONFIG.HEADERS.join('|')) {
       sess.clear();
       if (sess.getMaxColumns() < width) sess.insertColumnsAfter(sess.getMaxColumns(), width - sess.getMaxColumns());
@@ -2646,11 +2542,9 @@ function migrateSystemFileV2() {
       sess.setFrozenRows(1);
     }
 
-    // 2) Tab Sessions cũ trong file dữ liệu chính
     const legacySess = getSS_().getSheetByName(SESSION_CONFIG.SHEET);
     if (legacySess) legacySess.clear();
 
-    // 3) AuditLog
     const moved = migrateAuditToSystem_();
     SpreadsheetApp.flush();
     Logger.log('migrateSystemFileV2: Sessions đã sẵn sàng; tab Sessions cũ đã làm trắng; AuditLog đã chuyển ' + moved + ' dòng.');
@@ -2659,7 +2553,6 @@ function migrateSystemFileV2() {
   }
 }
 
-// Trả về số dòng đã chuyển. Dừng (không xóa gì) nếu AuditLog ở file hệ thống đã có dữ liệu.
 function migrateAuditToSystem_() {
   const legacy = getSS_().getSheetByName(SHEETS.AUDIT);
   const n = legacy ? legacy.getLastRow() - 1 : 0;
@@ -2678,6 +2571,6 @@ function migrateAuditToSystem_() {
   if (target.getLastRow() !== legacy.getLastRow()) {
     throw new Error('Số dòng AuditLog sau khi chuyển không khớp. Tab cũ chưa bị làm trắng.');
   }
-  clearDataRows_(legacy);   // giữ dòng tiêu đề; chỉ chạy khi đã kiểm tra xong
+  clearDataRows_(legacy);
   return n;
 }
