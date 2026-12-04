@@ -136,11 +136,11 @@ const META_VERSION_KEY = 'GLOBAL_VERSION';
 const NO_VERSION_CHECK_ = new Set(['registerTask', 'registerKPI', 'createLeaveRequest', 'saveViolation', 'saveDiscipline', 'submitProof', 'submitEvidence']);
 const META_MAINT_KEY = 'MAINTENANCE_WRITE';
 
-// Tài khoản demo: đăng nhập bằng tên + mật khẩu (không cần Google). Mật khẩu đặt trong Script Properties,
-// KHÔNG ghi trong code. Dữ liệu demo nằm ở file sandbox (DEMO_SPREADSHEET_ID), không chạm dữ liệu thật.
+// Tài khoản demo: chọn tên là vào (không cần Google, không cần mật khẩu). Mật khẩu đặt trong Script Properties,
+// Không cần mật khẩu. Dữ liệu demo nằm ở file sandbox (DEMO_SPREADSHEET_ID), không chạm dữ liệu thật.
 const DEMO_ACCOUNTS_ = {
-  demo_bgh: { email: 'demo.bgh@demo.local', name: 'Hiệu trưởng (DEMO)', passwordProp: 'DEMO_BGH_PASSWORD' },
-  demo_gv: { email: 'demo.gv@demo.local', name: 'Giáo viên TTCM (DEMO)', passwordProp: 'DEMO_GV_PASSWORD' },
+  demo_bgh: { email: 'demo.bgh@demo.local', name: 'Hiệu trưởng (DEMO)' },
+  demo_gv: { email: 'demo.gv@demo.local', name: 'Giáo viên TTCM (DEMO)' },
 };
 function isDemoEmail_(email) {
   const e = text_(email).toLowerCase();
@@ -745,7 +745,7 @@ function routeApiRequest_(data) {
   try {
     setDataScope_(false);
     if (action === 'createSession') return jsonResponse_(createSession_(data.idToken, data.deviceInfo));
-    if (action === 'createDemoSession') return jsonResponse_(createDemoSession_(data.username, data.password, data.deviceInfo));
+    if (action === 'createDemoSession') return jsonResponse_(createDemoSession_(data.username, data.deviceInfo));
     if (action === 'refreshSession') return jsonResponse_(refreshSession_(data.refreshToken));
     if (action === 'revokeSession') return jsonResponse_(revokeSession_(data.refreshToken));
 
@@ -2475,7 +2475,6 @@ function testAuditNow() {
 // ===================== 13b_Demo.gs =====================
 // Tạo file sandbox cho tài khoản demo và nạp dữ liệu mẫu. Chạy thủ công trong Apps Script.
 // Chạy lại = đặt lại toàn bộ dữ liệu demo về mẫu ban đầu (không ảnh hưởng dữ liệu thật).
-// Trước khi chạy, thêm vào Script Properties: DEMO_BGH_PASSWORD và DEMO_GV_PASSWORD.
 function setupDemoSandbox() {
   const props = PropertiesService.getScriptProperties();
   let ss = null;
@@ -2502,9 +2501,6 @@ function setupDemoSandbox() {
   });
   SpreadsheetApp.flush();
 
-  if (!props.getProperty('DEMO_BGH_PASSWORD') || !props.getProperty('DEMO_GV_PASSWORD')) {
-    Logger.log('⚠️ Chưa đặt DEMO_BGH_PASSWORD / DEMO_GV_PASSWORD trong Script Properties: đăng nhập demo sẽ không hoạt động.');
-  }
   Logger.log('✅ Sandbox demo sẵn sàng: ' + ss.getUrl());
 }
 
@@ -2676,13 +2672,10 @@ function createSession_(idToken, deviceInfo) {
 }
 
 // Đăng nhập demo (không cần Google). Demo được đăng nhập đồng thời nhiều máy, không bị kết thúc phiên.
-function createDemoSession_(username, password, deviceInfo) {
+function createDemoSession_(username, deviceInfo) {
   const key = text_(username).toLowerCase();
   const acc = Object.prototype.hasOwnProperty.call(DEMO_ACCOUNTS_, key) ? DEMO_ACCOUNTS_[key] : null;
-  const expected = acc ? getEnv_(acc.passwordProp) : '';
-  if (!acc || !expected || String(password || '') !== expected) {
-    throw sessionError_('Sai tên đăng nhập hoặc mật khẩu demo.', 'DEMO_LOGIN');
-  }
+  if (!acc) throw sessionError_('Tài khoản demo không tồn tại.', 'DEMO_LOGIN');
   setDataScope_(true);
   const staff = findStaffByEmail_(acc.email);
   if (!staff) throw sessionError_('Chưa có dữ liệu demo. Chạy setupDemoSandbox() trong Apps Script.', 'CONFIG');
