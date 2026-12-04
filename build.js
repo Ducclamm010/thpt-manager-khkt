@@ -3,14 +3,7 @@ const path = require('path');
 
 // CLIENT_ID bắt buộc và phải khớp với CLIENT_ID trong Script Properties của Apps Script.
 // Không dùng giá trị mặc định: một giá trị sai sẽ làm mọi lần đăng nhập thất bại.
-const CLIENT_ID = String(process.env.CLIENT_ID || '').replace(/\s+/g, '');
-if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(CLIENT_ID)) {
-  console.error('❌ Thiếu hoặc sai CLIENT_ID.');
-  console.error('   Đặt biến môi trường CLIENT_ID = OAuth Client ID (dạng ...apps.googleusercontent.com).');
-  console.error('   Giá trị này phải giống CLIENT_ID trong Script Properties của Apps Script.');
-  process.exit(1);
-}
-
+const CLIENT_ID = "https://script.google.com/macros/s/AKfycbxHFXBhp-PeTGsTRAEWJkkcuAAsI57zz7oInB8IuzFU9Cn4qqaC9i8dNFRdUvQectFd/exec"
 const MAPPING = {
   '1':  process.env.TITLE           || 'Cổng Thông Tin & Quản Lý Toàn Diện - THPT X',
   '2':  process.env.APP_TITLE       || 'CỔNG THÔNG TIN & ĐIỀU HÀNH',
