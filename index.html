@@ -4142,13 +4142,13 @@
 				session.scheduleRefresh();
 			});
 
-			// Kiểm tra đồng bộ/phiên mỗi 60 giây khi tab đang mở, để phát hiện đăng nhập ở máy khác sớm
+			// Kiểm tra đồng bộ/phiên mỗi 15 giây khi tab đang mở: máy bị đăng nhập ở nơi khác sẽ thấy thông báo nhanh
 			setInterval(() => {
 				if (document.hidden || !session.refreshToken || !Store.currentUser || sessionReplacedShown) return;
 				syncData().then(changed => {
 					if (changed) { rerenderCurrentModule(); updateBadges(); }
 				}).catch(() => {});
-			}, 60000);
+			}, 15000);
 			document.addEventListener("DOMContentLoaded", bootstrap);
 			// Tab bị đưa xuống nền thì bộ đếm thời gian bị trì hoãn: quay lại thì làm mới ngay nếu cần
 			document.addEventListener("visibilitychange", () => {
