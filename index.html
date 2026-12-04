@@ -124,9 +124,28 @@
 			#sync-toast.is-visible { display: flex; }
 			#sync-toast.is-success { background: #166534; }
 			#sync-toast.is-error { background: #991b1b; }
+
+			#inline-notice {
+				position: fixed; top: 0; left: 0; right: 0; z-index: 90;
+				display: flex; justify-content: center; pointer-events: none;
+				padding: 10px 12px; transform: translateY(-120%); transition: transform .25s ease;
+			}
+			#inline-notice.is-visible { transform: translateY(0); }
+			#inline-notice .notice-line {
+				pointer-events: auto; max-width: 720px; width: 100%; display: flex; align-items: center; gap: 10px;
+				padding: 10px 14px; border-radius: 12px; font-size: 14px; font-weight: 600;
+				box-shadow: 0 8px 24px rgba(15, 23, 42, .18); border: 1px solid transparent;
+			}
+			#inline-notice .notice-success { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+			#inline-notice .notice-error { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
+			#inline-notice .notice-info { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+			#inline-notice .notice-text { flex: 1; line-height: 1.4; }
+			#inline-notice .notice-close { font-size: 18px; line-height: 1; opacity: .6; padding: 0 4px; }
+			#inline-notice .notice-close:hover { opacity: 1; }
 		</style>
 	</head>
 	<body class="bg-slate-50 min-h-screen text-slate-800 flex flex-col">
+		<div id="inline-notice" role="status" aria-live="polite"><div id="inline-notice-line" class="notice-line notice-info"><span class="notice-text" id="inline-notice-text"></span><button type="button" class="notice-close" aria-label="Đóng" onclick="hideNotice()">×</button></div></div>
 		<div id="boot-loader" style="position:fixed;inset:0;z-index:110;background:#f8fafc;" class="flex flex-col items-center justify-center gap-3 transition-opacity duration-300">
 			<div class="w-10 h-10 rounded-full border-4 border-indigo-200 border-t-indigo-600 animate-spin"></div>
 			<p class="text-sm font-semibold text-slate-600">Đang kiểm tra phiên đăng nhập...</p>
@@ -1632,6 +1651,34 @@
 				downloadKpiEvidence: { pending: "Đang tải tệp minh chứng từ Drive..." }
 			};
 
+			// Thông báo dạng dòng cố định trên cùng (thay cho alert). Tự ẩn sau vài giây; lỗi giữ lâu hơn.
+			let noticeTimer = null;
+			function classifyNotice(msg) {
+				const s = String(msg || "");
+				if (/^(Lỗi|Đăng nhập thất bại|Không thể|Không có|Chưa )|không hợp lệ|chưa hợp lệ|Vui lòng|^Chọn |^Nhập |^Điền |^Cần |^Mỗi |Chỉ nhận|vượt quá|>10MB|Chỉ BGH|không được|Từ ngày/i.test(s)) {
+					return /^Không có dữ liệu/.test(s) ? "info" : "error";
+				}
+				return "success";
+			}
+			function notify(msg) {
+				const el = document.getElementById("inline-notice");
+				const line = document.getElementById("inline-notice-line");
+				const text = document.getElementById("inline-notice-text");
+				if (!el || !line || !text) { console.warn(msg); return; }
+				const type = classifyNotice(msg);
+				line.classList.remove("notice-success", "notice-error", "notice-info");
+				line.classList.add("notice-" + type);
+				text.textContent = String(msg == null ? "" : msg);
+				el.classList.add("is-visible");
+				clearTimeout(noticeTimer);
+				noticeTimer = setTimeout(hideNotice, type === "error" ? 6000 : 3000);
+			}
+			function hideNotice() {
+				clearTimeout(noticeTimer);
+				const el = document.getElementById("inline-notice");
+				if (el) el.classList.remove("is-visible");
+			}
+
 			const SyncUI = (() => {
 				let pending = 0;
 				let timer = null;
@@ -1883,7 +1930,7 @@
 					document.getElementById("teacher-section").classList.remove("hidden");
 					renderTeacherSection();
 				} else if (module === "kpi_bgh") {
-					if (!Utils.isBGH()) return alert("Chỉ BGH");
+					if (!Utils.isBGH()) return notify("Chỉ BGH");
 					document.getElementById("bgh-section").classList.remove("hidden");
 					renderBghSection();
 				} else if (module === "students") {
@@ -2447,7 +2494,7 @@
 				const code = document.getElementById("input-student-code").value.trim();
 				const selected = [...document.querySelectorAll(".violation-checkbox:checked")].map(c => c.value);
 				if (!date || !code || selected.length === 0) {
-					alert("Vui lòng điền đủ thông tin và chọn ít nhất 1 lỗi.");
+					notify("Vui lòng điền đủ thông tin và chọn ít nhất 1 lỗi.");
 					return;
 				}
 				try {
@@ -2456,11 +2503,11 @@
 						ngay: date,
 						selectedErrors: selected
 					});
-					alert("Đã lưu vi phạm.");
+					notify("Đã lưu vi phạm.");
 					onResetForm();
 					await loadInitialData();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 
@@ -2484,7 +2531,7 @@
 				const from = document.getElementById("filter-start-date").value;
 				const to = document.getElementById("filter-end-date").value;
 				if (from && to && from > to) {
-					alert("Từ ngày không được sau đến ngày.");
+					notify("Từ ngày không được sau đến ngày.");
 					return;
 				}
 				// Mỗi lần lọc có số thứ tự; kết quả của lần cũ đến muộn sẽ bị bỏ, không ghi đè kết quả mới
@@ -2503,7 +2550,7 @@
 					vphsRenderFromCurrentRecords();
 				} catch (err) {
 					if (seq !== violationReqSeq) return;
-					alert("Lỗi tải vi phạm: " + err.message);
+					notify("Lỗi tải vi phạm: " + err.message);
 				}
 			}
 
@@ -2686,14 +2733,14 @@
 					byStudent[r.maHS] += (r.errors || []).length;
 				});
 				const entries = Object.entries(byStudent).sort((a, b) => b[1] - a[1]);
-				if (entries.length === 0) return alert("Không có dữ liệu.");
+				if (entries.length === 0) return notify("Không có dữ liệu.");
 				vphsOpenStudentDetail(entries[0][0]);
 			}
 
 			function vphsExportSingleExcel() {
 				const records = Store.currentViolationRecords;
 				if (records.length === 0) {
-					alert("Không có dữ liệu.");
+					notify("Không có dữ liệu.");
 					return;
 				}
 				const types = Store.data.violationTypes;
@@ -2731,7 +2778,7 @@
 			function exportViolationsToExcel() {
 				const records = Store.currentViolationRecords;
 				if (records.length === 0) {
-					alert("Không có dữ liệu.");
+					notify("Không có dữ liệu.");
 					return;
 				}
 				const header = ["Mã HS", "Ngày", "Lớp", "Họ tên", "Chi tiết lỗi"];
@@ -2747,12 +2794,12 @@
 				if (!u) return;
 				const cls = Utils.isBGH() ? (Store.bghOverrideClass || "") : (u.homeroom || "");
 				if (!cls) {
-					alert("Chưa chọn lớp.");
+					notify("Chưa chọn lớp.");
 					return;
 				}
 				const records = Store.currentViolationRecords.filter(r => r.class === cls);
 				if (records.length === 0) {
-					alert("Không có dữ liệu lớp " + cls + ".");
+					notify("Không có dữ liệu lớp " + cls + ".");
 					return;
 				}
 				const types = Store.data.violationTypes;
@@ -2788,7 +2835,7 @@
 			function exportAllClassesSummaryExcel() {
 				const records = Store.currentViolationRecords;
 				if (records.length === 0) {
-					alert("Không có dữ liệu.");
+					notify("Không có dữ liệu.");
 					return;
 				}
 				const types = Store.data.violationTypes;
@@ -3040,7 +3087,7 @@
 					a.click();
 					setTimeout(() => URL.revokeObjectURL(url), 1000);
 				} catch (err) {
-					alert("Lỗi tải tệp: " + err.message);
+					notify("Lỗi tải tệp: " + err.message);
 				}
 			}
 
@@ -3198,7 +3245,7 @@
 				}
 			}
 			function copyCurrentAppUrl() {
-				navigator.clipboard.writeText(window.location.href).then(() => alert("Đã sao chép liên kết!"));
+				navigator.clipboard.writeText(window.location.href).then(() => notify("Đã sao chép liên kết!"));
 			}
 
 			function switchMyTaskTab(tab) {
@@ -3248,12 +3295,12 @@
 					await apiRequest("registerTask", {
 						taskId
 					});
-					alert("Đã đăng ký thành công!");
+					notify("Đã đăng ký thành công!");
 					await loadInitialData();
 					renderTeacherSection();
 					updateBadges();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 			async function gradeTask(teacherCode, taskId) {
@@ -3267,18 +3314,18 @@
 						taskId,
 						score
 					});
-					alert("Đã chấm điểm.");
+					notify("Đã chấm điểm.");
 					await loadInitialData();
 					renderBghGrading();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 			async function assignSingleTask(teacherCode) {
 				const select = document.getElementById("assign-task-" + teacherCode);
 				const taskId = select.value;
 				if (!taskId) {
-					alert("Chọn nhiệm vụ trước.");
+					notify("Chọn nhiệm vụ trước.");
 					return;
 				}
 				try {
@@ -3286,11 +3333,11 @@
 						teacherCode,
 						taskId
 					});
-					alert("Đã giao việc.");
+					notify("Đã giao việc.");
 					await loadInitialData();
 					renderBghAssign();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 
@@ -3349,12 +3396,12 @@
 							quota
 						});
 					}
-					alert("Đã lưu nhiệm vụ.");
+					notify("Đã lưu nhiệm vụ.");
 					closeCreateTaskModal();
 					await loadInitialData();
 					renderBghCatalog();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 			async function deleteTask(taskId) {
@@ -3363,11 +3410,11 @@
 					await apiRequest("deleteTask", {
 						taskId
 					});
-					alert("Đã xóa.");
+					notify("Đã xóa.");
 					await loadInitialData();
 					renderBghCatalog();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 
@@ -3391,7 +3438,7 @@
 				const taskId = document.getElementById("bulk-assign-task").value;
 				const teacherCodes = [...document.querySelectorAll(".bulk-teacher-checkbox:checked")].map(c => c.value);
 				if (!taskId || teacherCodes.length === 0) {
-					alert("Chọn nhiệm vụ và giáo viên.");
+					notify("Chọn nhiệm vụ và giáo viên.");
 					return;
 				}
 				try {
@@ -3399,12 +3446,12 @@
 						taskId,
 						teacherCodes
 					});
-					alert(res.message || "Đã giao " + (res.assignedList || []).length + " giáo viên.");
+					notify(res.message || "Đã giao " + (res.assignedList || []).length + " giáo viên.");
 					closeBulkAssignModal();
 					await loadInitialData();
 					renderBghAssign();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 
@@ -3431,7 +3478,7 @@
 				};
 				if (file) {
 					if (file.size > 10 * 1024 * 1024) {
-						alert("Tệp vượt quá 10MB.");
+						notify("Tệp vượt quá 10MB.");
 						return;
 					}
 					const base64 = await fileToBase64(file);
@@ -3441,13 +3488,13 @@
 				}
 				try {
 					await apiRequest("submitProof", payload);
-					alert("Đã báo cáo hoàn thành.");
+					notify("Đã báo cáo hoàn thành.");
 					closeEvidenceModal();
 					await loadInitialData();
 					renderTeacherSection();
 					updateBadges();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 
@@ -3477,7 +3524,7 @@
 					a.click();
 					URL.revokeObjectURL(url);
 				} catch (err) {
-					alert("Lỗi tải tệp: " + err.message);
+					notify("Lỗi tải tệp: " + err.message);
 				}
 			}
 
@@ -3507,7 +3554,7 @@
 			function exportLeaveReportExcel() {
 				const leaves = Store.data.leaveRequests;
 				if (leaves.length === 0) {
-					alert("Không có dữ liệu.");
+					notify("Không có dữ liệu.");
 					return;
 				}
 				const header = ["Mã đơn", "GV xin nghỉ", "Mã GV", "Môn", "Ngày", "Buổi", "Lớp", "Tiết", "Bài dạy", "GV dạy thay", "Môn thay", "Dạy bù", "Trạng thái"];
@@ -3565,7 +3612,7 @@
 				const reasonCategory = document.getElementById("leave-reason-category").value;
 				const reason = document.getElementById("leave-reason-detail").value.trim();
 				if (!reason) {
-					alert("Nhập lý do.");
+					notify("Nhập lý do.");
 					return;
 				}
 				const rows = document.querySelectorAll("#leave-periods-tbody tr");
@@ -3582,7 +3629,7 @@
 					});
 				});
 				if (periods.length === 0) {
-					alert("Cần ít nhất 1 tiết.");
+					notify("Cần ít nhất 1 tiết.");
 					return;
 				}
 				try {
@@ -3593,12 +3640,12 @@
 							periods
 						}
 					});
-					alert("Đã gửi đơn.");
+					notify("Đã gửi đơn.");
 					closeCreateLeaveModal();
 					await loadInitialData();
 					renderLeaveSection();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 
@@ -3643,7 +3690,7 @@
 					});
 				});
 				if (periods.some(p => !p.subTeacherCode)) {
-					alert("Mỗi tiết phải có GV dạy thay.");
+					notify("Mỗi tiết phải có GV dạy thay.");
 					return;
 				}
 				try {
@@ -3652,12 +3699,12 @@
 						status: "PENDING_BGH",
 						periods
 					});
-					alert("Đã chuyển BGH.");
+					notify("Đã chuyển BGH.");
 					closeTtcmModal();
 					await loadInitialData();
 					renderLeaveSection();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 			async function approveLeave(ticketId) {
@@ -3667,11 +3714,11 @@
 						ticketId,
 						status: "APPROVED_BGH"
 					});
-					alert("Đã duyệt.");
+					notify("Đã duyệt.");
 					await loadInitialData();
 					renderLeaveSection();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 
@@ -3707,19 +3754,19 @@
 				const fileInput = document.getElementById("upload-file-input");
 				const file = fileInput.files[0];
 				if (!periodNum || !title) {
-					alert("Điền đủ số và tên.");
+					notify("Điền đủ số và tên.");
 					return;
 				}
 				if (!file && !id) {
-					alert("Chọn tệp PDF.");
+					notify("Chọn tệp PDF.");
 					return;
 				}
 				if (file && !file.name.toLowerCase().endsWith(".pdf")) {
-					alert("Chỉ nhận PDF.");
+					notify("Chỉ nhận PDF.");
 					return;
 				}
 				if (file && file.size > 10 * 1024 * 1024) {
-					alert("Tệp >10MB.");
+					notify("Tệp >10MB.");
 					return;
 				}
 				let payload = {
@@ -3734,12 +3781,12 @@
 				}
 				try {
 					await apiRequest("uploadActionPlan", payload);
-					alert("Đã lưu.");
+					notify("Đã lưu.");
 					closeUploadDocModal();
 					await loadInitialData();
 					renderPlanSection();
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 			async function viewPlanFile(type, id) {
@@ -3766,7 +3813,7 @@
 					};
 					document.getElementById("view-doc-modal").classList.remove("hidden");
 				} catch (err) {
-					alert("Lỗi: " + err.message);
+					notify("Lỗi: " + err.message);
 				}
 			}
 
