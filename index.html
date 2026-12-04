@@ -1825,7 +1825,6 @@
 						throw new Error(json.error || json.message || "Lỗi không xác định.");
 					}
 
-					if (json.version != null) Store.version = json.version;
 					if (isTopCall) SyncUI.end(label.done || "");
 					return json;
 				} catch (err) {
@@ -1867,23 +1866,100 @@
 				Store.currentUser = json.user;
 				Store.version = json.version;
 			}
+			// ---- Đồng bộ theo nhóm dữ liệu (delta sync) ----
+			// Khóa phải khớp với SYNC_DOMAINS_ phía server.
+			const SYNC_KEYS = {
+				kpi: ["tasks", "registrations"],
+				staff: ["staff"],
+				students: ["students"],
+				violations: ["violationTypes"],
+				discipline: ["disciplines"],
+				leave: ["leaveRequests"],
+				plan: ["monthPlans", "weekPlans"]
+			};
+			const ALL_SYNC_DOMAINS = Object.keys(SYNC_KEYS);
+			let syncInFlight = null;
+			let syncAgain = false;
+
+			function applyDomainPayload(json) {
+				(json.domains || []).forEach(d => (SYNC_KEYS[d] || []).forEach(k => {
+					if (json[k] !== undefined) Store.data[k] = json[k];
+				}));
+				if (json.user) Store.currentUser = json.user;
+				if (json.permissions) Store.data.permissions = json.permissions;
+			}
+
+			// Chạy một lượt đồng bộ. Trả về true nếu có dữ liệu thay đổi.
+			async function runSync() {
+				if (Store.version == null) {
+					// Chưa có phiên bản nào: tải toàn bộ. Server đọc version trước khi đọc dữ liệu nên an toàn.
+					const full = await apiRequest("getDomains", { domains: ALL_SYNC_DOMAINS });
+					applyDomainPayload(full);
+					Store.version = full.version;
+					return true;
+				}
+				const ch = await apiRequest("getChanges", { v: Store.version });
+				if (!ch.domains || ch.domains.length === 0) {
+					Store.version = ch.version;
+					return false;
+				}
+				const part = await apiRequest("getDomains", { domains: ch.domains });
+				applyDomainPayload(part);
+				// Dùng ch.version (không dùng part.version): nhóm không tải lại có thể đã đổi sau ch.version.
+				Store.version = ch.version;
+				return true;
+			}
+
+			// Gom các lần gọi đồng thời; nếu có yêu cầu mới trong lúc đang chạy thì chạy thêm một lượt.
+			function syncData() {
+				if (syncInFlight) { syncAgain = true; return syncInFlight; }
+				syncInFlight = (async () => {
+					let changed = false;
+					try {
+						do {
+							syncAgain = false;
+							if (await runSync()) changed = true;
+						} while (syncAgain);
+					} finally {
+						syncInFlight = null;
+					}
+					return changed;
+				})();
+				return syncInFlight;
+			}
+
+			// Hiện dữ liệu ngay từ cache trên máy (nếu đúng người dùng), trước khi chờ server.
+			function restoreCachedData() {
+				const cache = readDataCache();
+				if (!cache || !session.user || cache.code !== session.user.code) return false;
+				if (cache.version == null || !cache.data || !cache.user) return false;
+				Store.data = cache.data;
+				Store.currentUser = cache.user;
+				Store.version = cache.version;
+				updateUserBar();
+				updateBadges();
+				return true;
+			}
+
+			// Vẽ lại màn hình đang mở khi dữ liệu nền đổi (kể cả do người khác thay đổi).
+			function rerenderCurrentModule() {
+				const m = Store.currentModule;
+				if (m === "kpi_me") renderTeacherSection();
+				else if (m === "kpi_bgh" && Utils.isBGH()) renderBghSection();
+				else if (m === "leave") renderLeaveSection();
+				else if (m === "actionplan") renderPlanSection();
+			}
+
 			async function loadInitialData() {
 				try {
-					// Gửi version đã cache (v) để server trả {notModified} khi dữ liệu chưa đổi
-					const cache = readDataCache();
-					const sameUser = !!(cache && session.user && cache.code === session.user.code);
-					let json = await apiRequest('getInitialData', { v: sameUser ? cache.version : null });
-					if (json.notModified && sameUser) {
-						Store.data = cache.data;
-						Store.currentUser = cache.user;
-						Store.version = json.version;
-					} else {
-						if (json.notModified) json = await apiRequest('getInitialData', { v: null });
-						applyInitialData(json);
-						writeDataCache(json);
+					if (Store.version == null) restoreCachedData();
+					const changed = await syncData();
+					if (changed || !readDataCache()) {
+						writeDataCache({ version: Store.version, user: Store.currentUser, data: Store.data });
 					}
 					updateUserBar();
 					updateBadges();
+					if (changed) rerenderCurrentModule();
 				} catch (err) {
 					console.error("Lỗi tải dữ liệu:", err);
 					if (err.message.includes("hết hạn") || err.message.includes("đăng nhập")) {
@@ -3847,6 +3923,11 @@
 				}
 				showBootLoader("Đang tự động đăng nhập và đồng bộ dữ liệu...");
 				session.scheduleRefresh();
+				if (restoreCachedData()) {
+					showAppShell();
+					goToHome();
+					hideBootLoader();
+				}
 				try {
 					if (session.needsRefresh()) {
 						await session.refresh();

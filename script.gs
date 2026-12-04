@@ -51,7 +51,7 @@ const READ_ACTIONS_ = new Set([
   'getInitialData', 'getData', 'getStudentViolations', 'getDiscipline',
   'getActionPlan', 'getActionPlanFile', 'LayLichDayTheoNgay',
   'getSubstituteSuggestions', 'GoiYDayBu', 'downloadKpiEvidence',
-  'getAuditHistory'
+  'getAuditHistory', 'getChanges', 'getDomains'
 ]);
 
 const STATUS = {
@@ -115,6 +115,8 @@ const ACTION_PERMS_ = {
   downloadKpiEvidence: PERMISSIONS.KPI_READ_SELF,
   GoiYDayBu: PERMISSIONS.LEAVE_ASSIGN,
   getAuditHistory: PERMISSIONS.KPI_READ_ALL,
+  getChanges: 'public',
+  getDomains: PERMISSIONS.KPI_READ_SELF,
   createSession: 'public',
   refreshSession: 'public',
   revokeSession: 'public',
@@ -122,7 +124,7 @@ const ACTION_PERMS_ = {
 
 const AUDIT_HEADERS_ = [
   'Timestamp', 'Email', 'Code', 'Name', 'Action',
-  'TargetSheet', 'TargetKey', 'Before', 'After', 'RequestId', 'Version'
+  'TargetSheet', 'TargetKey', 'Before', 'After', 'RequestId', 'Version', 'Domains'
 ];
 
 const META_VERSION_KEY = 'GLOBAL_VERSION';
@@ -488,7 +490,7 @@ function saveIdempotency_(userCode, requestId, response) {
 
 
 // ===================== 04_Audit.gs =====================
-function appendAudit_(identity, action, targetSheet, targetKey, before, after, requestId, version) {
+function appendAudit_(identity, action, targetSheet, targetKey, before, after, requestId, version, domains) {
   try {
     const sh = systemSheetOrCreate_(SHEETS.AUDIT, AUDIT_HEADERS_);
     sh.appendRow([
@@ -497,7 +499,7 @@ function appendAudit_(identity, action, targetSheet, targetKey, before, after, r
       action, targetSheet || '', targetKey || '',
       before ? JSON.stringify(before) : '',
       after ? JSON.stringify(after) : '',
-      requestId || '', version || ''
+      requestId || '', version || '', domains || ''
     ]);
   } catch (e) {
     console.error('appendAudit_ failed:', e);
@@ -776,20 +778,21 @@ function runWriteWithLock_(identity, action, data, requestId, start) {
     const result = dispatchWrite_(identity, action, data);
 
     let newVersion = null;
+    let changedDomains = [];
     if (result && result.success) {
       newVersion = bumpGlobalVersion_();
-      const auditInfo = buildAuditInfo_(action, data, result);
-      if (auditInfo) {
-        appendAudit_(
-          identity, action, auditInfo.sheet, auditInfo.key,
-          auditInfo.before, auditInfo.after, requestId, newVersion
-        );
-      }
+      changedDomains = changedDomainsFor_(action);
+      const auditInfo = buildAuditInfo_(action, data, result) || { sheet: '', key: '', before: null, after: null };
+      appendAudit_(
+        identity, action, auditInfo.sheet, auditInfo.key,
+        auditInfo.before, auditInfo.after, requestId, newVersion, changedDomains.join(',')
+      );
     }
 
     const finalResponse = Object.assign({}, result, {
       requestId: requestId,
       version: newVersion,
+      changedDomains: changedDomains,
       elapsed: Date.now() - start
     });
     saveIdempotency_(identity.code, data.requestId, finalResponse);
@@ -829,6 +832,10 @@ function dispatchRead_(identity, action, data) {
       return downloadKpiEvidence_(identity, data.fileId);
     case 'getAuditHistory':
       return { success: true, data: getAuditHistory_(identity, data) };
+    case 'getChanges':
+      return getChanges_(identity, data.v);
+    case 'getDomains':
+      return getDomains_(identity, data.domains);
     default:
       throw new Error('Read action không hỗ trợ: ' + action);
   }
@@ -2111,10 +2118,65 @@ function getActionPlanFile_(data) {
 
 
 // ===================== 11_InitialData.gs =====================
-function getInitialData(identity) {
+// ---------- Đồng bộ theo nhóm dữ liệu (delta sync) ----------
+// Nhóm dữ liệu client có thể tải lại riêng. Phải khớp với SYNC_KEYS bên client.
+const SYNC_DOMAINS_ = ['kpi', 'staff', 'students', 'violations', 'discipline', 'leave', 'plan'];
+
+// Thao tác ghi nào làm nhóm nào thay đổi. Mặc định (không biết) = đổi tất cả, an toàn.
+function changedDomainsFor_(action) {
+  switch (action) {
+    case 'registerTask': case 'registerKPI': case 'gradeTask': case 'gradeKPI':
+    case 'submitProof': case 'submitEvidence': case 'assignTask': case 'bulkAssignTask':
+    case 'createTask': case 'addNewTask': case 'updateTask': case 'deleteTask':
+      return ['kpi'];
+    case 'saveViolation': return ['violations'];
+    case 'saveDiscipline': return ['discipline'];
+    case 'createLeaveRequest': case 'updateLeaveStatus': return ['leave'];
+    case 'uploadActionPlan': return ['plan'];
+    default: return SYNC_DOMAINS_.slice();
+  }
+}
+
+// Trả về nhóm đã đổi kể từ phiên bản `since`. Đọc đuôi AuditLog; nếu thiếu bản ghi
+// (audit lỗi, log quá cũ, dòng cũ không có cột Domains) thì trả về "đổi tất cả".
+function getChanges_(identity, sinceRaw) {
+  const current = getGlobalVersion_();
+  const hasSince = !(sinceRaw === null || sinceRaw === undefined || sinceRaw === '');
+  const since = hasSince ? num_(sinceRaw) : -1;
+  if (since < 0 || since > current) {
+    return { success: true, version: current, domains: SYNC_DOMAINS_.slice(), full: true };
+  }
+  if (since === current) return { success: true, version: current, domains: [] };
+
+  const sh = getSystemSS_().getSheetByName(SHEETS.AUDIT);
+  const last = sh ? sh.getLastRow() : 1;
+  const TAIL = 500;
+  const first = Math.max(2, last - TAIL + 1);
+  const rows = (sh && last >= first)
+    ? sh.getRange(first, 1, last - first + 1, AUDIT_HEADERS_.length).getValues()
+    : [];
+
+  const seen = {}, changed = {};
+  let full = false;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const v = num_(rows[i][10]);
+    if (v <= since) break;
+    seen[v] = true;
+    const doms = text_(rows[i][11]);
+    if (!doms) { full = true; continue; }
+    doms.split(',').forEach(d => { if (text_(d)) changed[text_(d)] = true; });
+  }
+  for (let k = since + 1; k <= current && !full; k++) {
+    if (!seen[k]) full = true;
+  }
+  if (full) return { success: true, version: current, domains: SYNC_DOMAINS_.slice(), full: true };
+  return { success: true, version: current, domains: Object.keys(changed).filter(d => SYNC_DOMAINS_.indexOf(d) !== -1) };
+}
+
+function buildKpiPayload_(identity) {
   const ss = getSS_();
-  const sheetKho = kpiWarehouseSheet_();
   const tasks = [];
+  const sheetKho = kpiWarehouseSheet_();
   if (sheetKho) {
     sheetKho.getDataRange().getValues().slice(1).forEach(row => {
       const id = text_(row[0]);
@@ -2133,8 +2195,8 @@ function getInitialData(identity) {
     });
   }
 
-  const sheetData = ss.getSheetByName(SHEETS.KPI_DATA);
   const registrations = [];
+  const sheetData = ss.getSheetByName(SHEETS.KPI_DATA);
   if (sheetData) {
     const canReadAllKpi = !identity || identity.permissions.includes(PERMISSIONS.KPI_READ_ALL);
     const myCode = identity ? upper_(identity.code) : '';
@@ -2154,8 +2216,11 @@ function getInitialData(identity) {
       }
     });
   }
+  return { tasks: tasks, registrations: registrations };
+}
 
-  const sheetNS = ss.getSheetByName(SHEETS.STAFF);
+function buildStaffPayload_(identity) {
+  const sheetNS = getSS_().getSheetByName(SHEETS.STAFF);
   const staff = [];
   if (sheetNS) {
     const isBgh = identity.permissions.includes(PERMISSIONS.KPI_READ_ALL);
@@ -2178,24 +2243,70 @@ function getInitialData(identity) {
       });
     });
   }
+  return staff;
+}
 
+function buildViolationTypesPayload_() {
   const violationHeader = (sheetRows_(SHEETS.VIOLATIONS)[0]) || [];
-  const actionPlans = getActionPlan_();
+  return violationHeader.slice(4).filter(Boolean).map(text_);
+}
 
-  return {
+// Trả về phần dữ liệu của các nhóm được yêu cầu. Đọc version TRƯỚC khi đọc dữ liệu,
+// nên dữ liệu trả về luôn mới bằng hoặc mới hơn version đó.
+function getDomains_(identity, domainsRaw) {
+  const version = getGlobalVersion_();
+  const list = (Array.isArray(domainsRaw) ? domainsRaw : []).filter(d => SYNC_DOMAINS_.indexOf(d) !== -1);
+  const payload = {
     success: true,
+    version: version,
     user: identity,
     permissions: identity.permissions,
-    tasks: tasks,
-    registrations: registrations,
-    staff: staff,
-    students: getStudents_(identity),
-    violationTypes: violationHeader.slice(4).filter(Boolean).map(text_),
-    disciplines: getDiscipline_(identity),
-    leaveRequests: getLeaveRequests_(identity),
-    monthPlans: actionPlans.months,
-    weekPlans: actionPlans.weeks
+    domains: list
   };
+  list.forEach(d => {
+    if (d === 'kpi') Object.assign(payload, buildKpiPayload_(identity));
+    else if (d === 'staff') payload.staff = buildStaffPayload_(identity);
+    else if (d === 'students') payload.students = getStudents_(identity);
+    else if (d === 'violations') payload.violationTypes = buildViolationTypesPayload_();
+    else if (d === 'discipline') payload.disciplines = getDiscipline_(identity);
+    else if (d === 'leave') payload.leaveRequests = getLeaveRequests_(identity);
+    else if (d === 'plan') {
+      const plans = getActionPlan_();
+      payload.monthPlans = plans.months;
+      payload.weekPlans = plans.weeks;
+    }
+  });
+  return payload;
+}
+
+function getInitialData(identity) {
+  const data = getDomains_(identity, SYNC_DOMAINS_);
+  delete data.success;
+  delete data.domains;
+  data.success = true;
+  return data;
+}
+
+// Trigger cài đặt: bắt việc sửa tay trong Google Sheets để client biết mà tải lại.
+// Thay đổi do chính script ghi KHÔNG kích hoạt trigger này.
+const MANUAL_EDIT_DOMAIN_ = {
+  'nhân sự': 'staff', 'hs': 'students', 'datahs': 'violations', 'nenep': 'discipline',
+  'kho kpi': 'kpi', 'data': 'kpi', 'lichnghi': 'leave', 'kehoach': 'plan'
+};
+function onManualEdit(e) {
+  try {
+    const name = e && e.range ? e.range.getSheet().getName().toLowerCase() : '';
+    const domain = MANUAL_EDIT_DOMAIN_[name];
+    if (!domain) return;
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) return;
+    try {
+      const version = bumpGlobalVersion_();
+      const who = (e.user && e.user.email) ? e.user.email : 'manual';
+      appendAudit_({ email: who, code: '', name: 'Sửa trực tiếp' }, 'manualEdit',
+        e.range.getSheet().getName(), e.range.getA1Notation(), null, null, '', version, domain);
+    } finally { lock.releaseLock(); }
+  } catch (err) { console.error('onManualEdit: ' + err.message); }
 }
 
 function getInitialData_(identity, clientVersion) {
@@ -2258,7 +2369,7 @@ function ensureSheet_(name, headers) {
 }
 
 function installTriggers() {
-  const managed = ['backupDaily_', 'scheduledMaintenanceWindow', 'cleanupExpiredSessions_'];
+  const managed = ['backupDaily_', 'scheduledMaintenanceWindow', 'cleanupExpiredSessions_', 'onManualEdit'];
   ScriptApp.getProjectTriggers().forEach(t => {
     if (managed.includes(t.getHandlerFunction())) ScriptApp.deleteTrigger(t);
   });
@@ -2268,6 +2379,7 @@ function installTriggers() {
     ScriptApp.newTrigger('scheduledMaintenanceWindow').timeBased().atHour(0).nearMinute(0).everyDays(1).create();
   }
   ScriptApp.newTrigger('cleanupExpiredSessions_').timeBased().atHour(2).nearMinute(0).everyDays(1).create();
+  ScriptApp.newTrigger('onManualEdit').forSpreadsheet(CONFIG.SPREADSHEET_ID).onEdit().create();
 
   Logger.log('✅ Triggers đã được cài.');
 }
