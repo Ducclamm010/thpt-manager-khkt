@@ -2334,15 +2334,17 @@
 				const myRegs = Store.data.registrations.filter(r => r.teacherCode === u.code);
 				const myTaskIds = new Set(myRegs.map(r => r.taskId));
 				const all = Store.data.tasks;
-				const available = all.filter(t => t.status === "Còn việc" && !myTaskIds.has(t.id));
+				// Chỉ hiện việc còn cần người. Việc đã đủ người nhận thì ẩn; riêng tab "Đã nhận" vẫn giữ việc của chính người này.
+				const open = all.filter(t => t.status === "Còn việc");
+				const available = open.filter(t => !myTaskIds.has(t.id));
 				const registered = all.filter(t => myTaskIds.has(t.id));
-				document.getElementById("count-all").textContent = all.length;
+				document.getElementById("count-all").textContent = open.length;
 				document.getElementById("count-available").textContent = available.length;
 				document.getElementById("count-registered").textContent = registered.length;
 				let list = [];
 				if (Store.currentKpiTab === "available") list = available;
 				else if (Store.currentKpiTab === "registered") list = registered;
-				else list = all;
+				else list = open;
 				const totalPages = Math.max(1, Math.ceil(list.length / Store.pageSize));
 				if (Store.page > totalPages) Store.page = totalPages;
 				const start = (Store.page - 1) * Store.pageSize;
